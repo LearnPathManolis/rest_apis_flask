@@ -1,45 +1,36 @@
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, render_template
+from flask_sqlalchemy import SQLAlchemy
+from database import db, User, users
 
 app = Flask(__name__)
+
+# connect flask to sqlite and bind db to THIS app
+app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///user.db"
+db.init_app(app)
+
+with app.app_context():
+    db.create_all()
 
 
 @app.route("/")
 def home():
-    return "Hello!!!!"
-
-
-users_data = {
-            "usr_849201": {
-                "name": "Elena Rostova",
-                "email": "elena.rostova@example.com"
-            },
-            "usr_391048": {
-                "name": "Marcus Vance",
-                "email": "m.vance92@example.com"
-            },
-            "usr_772914": {
-                "name": "Priya Patel",
-                "email": "priya.patel@example.com"
-            },
-            "usr_105832": {
-                "name": "Liam O'Connor",
-                "email": "liam.oconnor@example.com"
-            },
-            "usr_629475": {
-                "name": "Chloe Chen",
-                "email": "chloe.chen@example.com"
-            }
-    }
-
+    return render_template("index.html")
 
 
 #anything inside <> will be abel to retrieved and put isndie a method 
 # as input
 
-@app.route("/users/<user_id>", methods=["PATCH","GET"])
+@app.route("/users/<user_id>", methods=["PATCH","GET", "DELETE"])
 def edit_and_see_users(user_id):
 
-    if user_id in users_data:
+    try:
+        uid = int(user_id)
+    except ValueError:
+        return f"Invalid user id: {user_id}", 400
+
+    user = db.session.get(User, uid)
+
+    if user:
 
     #patch
         if request.method == "PATCH":
@@ -48,27 +39,28 @@ def edit_and_see_users(user_id):
 
 
             if "name" in data:
-                users_data[user_id]["name"] = data["name"]
+                user.name =  data["name"]
 
             if "email" in data:
-                users_data[user_id]["email"] = data["email"]
+                user.email = data["email"]
+
+            db.session.commit()
 
 
-            return jsonify(users_data), 200
+            return jsonify(user), 200
 
     #get
         elif request.method == "GET":
-            user_data = users_data.get(user_id)
-
-            return f"{user_data}"
+            return jsonify(user.to_dict()), 200
 
     #delete
         elif request.method == "DELETE":
-            users_data.pop(user_id)
-            return jsonify(users_data), 201
+            db.session.delete(user)
+            db.session.commit()
+            return jsonify({"deleted": uid}), 200
             
     else:
-        return f"User not found with thsi id: {user_id}"
+        return f"User not found with this id: {user_id}", 404
 
 
 
@@ -78,38 +70,30 @@ def usersbyname():
     name = request.args.get("name")
 
     if not name:
-        return jsonify(users_data), 201
-
-    matches = {}
-
-
-  # loop through each user ID and their info
-
-  # remeber itesm give the key-value pairs, so uid is the key and the value is the 
-  # info like name and email
-    for uid, info in users_data.items():
-        user_name = info["name"].lower()
-        search_term = name.lower()
-
-        # check if the search term is inside the user's name
-        if search_term in user_name:
-            matches[uid] = info
-
-    return jsonify(matches), 200
+        names = db.session.scalars(db.select(users.c.name)).all()
+        return names
+    
+    return "Code red"
 
 
 #POST
 @app.route("/create-user", methods=["POST"])
 def add_user():
-
     data = request.get_json()
-    users_data.update(data)
 
-    if data.get("name") == "" or data.get("name") is None:
+    if not data or not data.get("name"):
         return "You didnt give a name to the user", 400
-    else:
-        return jsonify(data), 201
 
+    #add thsoe details to the databse
+    user = User(
+        name=data["name"],
+        email=data["email"]
+    )
+
+    db.session.add(user)
+    db.session.commit()
+
+    return jsonify(data), 201
 
 if __name__ == "__main__":
     #run debug == true if you are not in prod

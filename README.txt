@@ -13,4 +13,38 @@ Validate input: in POST, if name or email is missing, return a 400 with an error
 Query filter: GET /users?name=Elena returns only the matches. Use request.args.get("name").
 Update: PATCH /users/<user_id> changes only the fields you send, for example just the email. Return 200, or 404 if the user doesn't exist.
 Delete: DELETE /users/<user_id> returns "" with a 204, or a 404.
-Make it RESTful: rename the routes to /users and /users/<user_id>. One path should handle several methods, for example @app.route("/users", methods=["GET", "POST"]) with an if request.method == "POST": inside.
+Make it RESTful: rename the routes to /users and /users/<user_id>. One path should handle several methods, for example @app.route("/users", methods=["GET", "POST"]) with an if request.method == "POST": inside.]
+
+
+
+exercises to add database:
+1. Model + create the DB (15 min)
+
+Connect Flask to a SQLite file called app.db.
+Create a User model with 3 columns: id (primary key), name (required), and email (required and unique).
+Give the model a to_dict() method, the same idea as your classes exercise.
+Create the tables when the app starts, then check that the .db file appears.
+Add *.db to .gitignore.
+
+2. POST saves to the DB (15 min)
+
+Rewrite POST /users so it builds a User from the JSON, adds it to the session, commits, and returns the new user with a 201.
+Test: POST a user in Postman, stop the server, start it again, and GET. If the user is still there, it's saved for real.
+
+3. GET from the DB (10 min)
+
+GET /users returns every user from the DB.
+GET /users/<id> returns one user, or a 404 if the id doesn't exist. Hint: look up get_or_404.
+
+4. PATCH and DELETE (15 min)
+
+PATCH changes only the fields that were sent, then commits. Return 200, or 404.
+DELETE removes the user and commits. Return 204, or 404.
+
+5. Safe search + errors (15 min)
+
+GET /users?name=... filters with SQLAlchemy, not by building a SQL string yourself.
+Search for ' OR 1=1 --. You should get an empty list, not every user. That's parameterized queries protecting you.
+POST the same email twice. Catch the database error, roll back the session, and return a 409.
+
+Done when all your Postman requests still work and the data survives a server restart.
