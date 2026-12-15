@@ -47,16 +47,12 @@ GET /users?name=... filters with SQLAlchemy, not by building a SQL string yourse
 Search for ' OR 1=1 --. You should get an empty list, not every user. That's parameterized queries protecting you.
 POST the same email twice. Catch the database error, roll back the session, and return a 409.
 
-<<<<<<< HEAD
 Done when all your Postman requests still work and the data survives a server restart.
 
 
-here is security evaluation:
+Security evaluation:
 You’ve got the basic idea right: the frontend sends requests, and Flask does the work on the server. People generally can’t read your Python source just by calling your API—they see the responses you send back.
 
 But anyone who can reach your server can try calling its routes directly, not just through your buttons. In rest_api.py, there’s currently no login or permission check, so the GET routes can reveal data, and the PATCH/DELETE routes can change or delete it. Hiding those buttons in the frontend wouldn’t prevent that.
 
 For a learning project running locally, that’s okay. Before putting it online, add authentication and check permissions on the backend, and don’t run Flask with debug=True in production. The .gitignore entry for *.db helps keep the database out of Git; it doesn’t control who can use your API.
-=======
-Done when all your Postman requests still work and the data survives a server restart.
->>>>>>> a881db5e9712dbfd05afc39c882ddc29b5b802f8
