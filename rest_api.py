@@ -47,7 +47,7 @@ def edit_and_see_users(user_id):
             db.session.commit()
 
 
-            return jsonify(user), 200
+            return jsonify(user.to_dict()), 200
 
     #get
         elif request.method == "GET":
