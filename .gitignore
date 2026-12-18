@@ -3,3 +3,4 @@
 postman/
 *.db
 __pycache__/
+.env
