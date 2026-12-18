@@ -56,3 +56,27 @@ You’ve got the basic idea right: the frontend sends requests, and Flask does t
 But anyone who can reach your server can try calling its routes directly, not just through your buttons. In rest_api.py, there’s currently no login or permission check, so the GET routes can reveal data, and the PATCH/DELETE routes can change or delete it. Hiding those buttons in the frontend wouldn’t prevent that.
 
 For a learning project running locally, that’s okay. Before putting it online, add authentication and check permissions on the backend, and don’t run Flask with debug=True in production. The .gitignore entry for *.db helps keep the database out of Git; it doesn’t control who can use your API.
+
+
+LEARN ENV:
+import os
+from dotenv import load_dotenv
+
+
+load_dotenv()
+
+# put them as viarables
+
+for example:
+
+user = os.envision["TEST_USER"], where we will ahve TEST_USER AS A SECRET IN ENV
+
+
+#MANAGE multiple envs for testing and prod and developement
+you name them as this: .env_testing, .env_prod, .env_dev
+
+![Multiple environment setup](./mul_envs.png)#
+
+# learn config:
+
+# differecne between config and env
