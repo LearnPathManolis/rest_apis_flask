@@ -71,12 +71,66 @@ for example:
 
 user = os.envision["TEST_USER"], where we will ahve TEST_USER AS A SECRET IN ENV
 
+# rememebbr to put the addres .env in the gitignore file so as to nto push it in the cooud and use istead a file 
+called:
+.env.example where you will have all the constansts with fake secrets
+
 
 #MANAGE multiple envs for testing and prod and developement
 you name them as this: .env_testing, .env_prod, .env_dev
 
 ![Multiple environment setup](./mul_envs.png)#
 
-# learn config:
+Impartant!!! dont ever print the variables of the env secrets
+
+# learn config where you call the constants from env:
+-----------------------------
+example:
+config.py
+
+import os
+from dotenv import load_dotenv
+
+load_dotenv()  # reads .env into os.environ
+
+class Config:
+    SQLALCHEMY_DATABASE_URI = os.environ.get("DATABASE_URL", "sqlite:///user.db")
+    DEBUG = os.environ.get("FLASK_DEBUG") == "1"
+    SECRET_KEY = os.environ.get("SECRET_KEY")
+    GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN")
+
+    if not SECRET_KEY:
+        raise RuntimeError("SECRET_KEY is not set")
+
+-------------------
+
+from flask import Flask
+from config import Config
+from database import db
+
+app = Flask(__name__)
+app.config.from_object(Config)   # <- this line connects them
+db.init_app(app)
+-------------------------------
 
 # differecne between config and env
+config is what your app needs to know, and env (environment variables) is where that information lives
+
+
+
+
+# exericses for config and env:
+generate a safe sectret with thsoe commahds:
+
+python -c "import secrets;
+print(secrets.token_urlsafe(32))"
+
+dotn make your own: because it is easier to predict and it is short
+
+# database sessions
+
+`db.session` is how i read and save data in the database. `commit()` 
+saves changes, so the visit count stays there after i stop the app. 
+Flask `session` is different. It remembers info for one browser, like 
+who logged in, and `SECRET_KEY` signs that session data. My visit 
+count is stored in the database, not Flask `session`.

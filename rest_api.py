@@ -1,11 +1,12 @@
 from flask import Flask, request, jsonify, render_template
 from flask_sqlalchemy import SQLAlchemy
-from database import db, User, users
+from database import db, User, users, visitors, Visits
+from config import Config
 
 app = Flask(__name__)
 
 # connect flask to sqlite and bind db to THIS app
-app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///user.db"
+app.config.from_object(Config)
 db.init_app(app)
 
 with app.app_context():
@@ -62,6 +63,27 @@ def edit_and_see_users(user_id):
     else:
         return f"User not found with this id: {user_id}", 404
 
+
+
+#here we make an endpitn  that counts the visits
+@app.route("/visits", methods=["GET", "POST"])
+def visits():
+    visit_count = db.session.scalar(
+        db.select(Visits).order_by(Visits.id).limit(1)
+    )
+    is_new = visit_count is None
+
+    if is_new:
+        visit_count = Visits(num_of_visitors=0)
+        db.session.add(visit_count)
+
+    if request.method == "POST":
+        visit_count.num_of_visitors += 1
+
+    if is_new or request.method == "POST":
+        db.session.commit()
+
+    return jsonify(visit_count.to_dict()), 200
 
 
 # GET with query 
