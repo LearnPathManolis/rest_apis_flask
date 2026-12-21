@@ -5,3 +5,4 @@ postman/
 __pycache__/
 .env
 lessons/
+transcribe.py

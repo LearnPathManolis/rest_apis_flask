@@ -134,3 +134,20 @@ saves changes, so the visit count stays there after i stop the app.
 Flask `session` is different. It remembers info for one browser, like 
 who logged in, and `SECRET_KEY` signs that session data. My visit 
 count is stored in the database, not Flask `session`.
+
+
+Remeber that to make the debug=false in the flask app
+
+
+I  jus tmade auth.py so that some endpoints requre the api key in order to be
+able for the user to acces the endpoint
+
+
+i have made an exercise where i revoke an api key and i need to replace it 
+the flow goes like this:
+we have made code that for every key we have in env as a lsit of keys it will check all 
+of them for a vlaid one to see if ti works or not
+
+So we will first add a new key
+then we will test it works with both keys and then we will revoke the old one
+check that it woroks witht he enw key and no rpoblems arise we push to production

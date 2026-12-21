@@ -2,6 +2,8 @@ from flask import Flask, request, jsonify, render_template
 from flask_sqlalchemy import SQLAlchemy
 from database import db, User, users, visitors, Visits
 from config import Config
+import requests
+from auth import require_api_key
 
 app = Flask(__name__)
 
@@ -22,6 +24,7 @@ def home():
 # as input
 
 @app.route("/users/<user_id>", methods=["PATCH","GET", "DELETE"])
+@require_api_key
 def edit_and_see_users(user_id):
 
     try:
@@ -84,6 +87,77 @@ def visits():
         db.session.commit()
 
     return jsonify(visit_count.to_dict()), 200
+
+
+
+# get public repos with a specified username
+
+@app.route("/api/github/repos/<username>", methods=["GET"])
+def github_repos(username):
+    try:
+        response = requests.get(
+            f"https://api.github.com/users/{username}/repos",
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {app.config['GITHUB_TOKEN']}",
+            },
+            params={"per_page": 100},
+            timeout=10,
+        )
+    except requests.RequestException:
+        return jsonify({"error": "Could not reach GitHub"}), 502
+
+    if response.status_code == 404:
+        return jsonify({"error": "GitHub user not found"}), 404
+
+    if response.status_code != 200:
+        return jsonify({"error": "GitHub API request failed"}), 502
+
+    repos = response.json()
+    return jsonify([
+        {"name": repo["name"], "url": repo["html_url"]}
+        for repo in repos
+    ])
+
+
+
+# try to create an issue to a public repo, i should get a method not allowed error
+@app.route("/repos/Manolis8/<repo>/issues", methods=["POST"])
+def github_issues(repo):
+    data = request.get_json()
+    if not isinstance(data, dict):
+        return jsonify({"error": "Send a JSON object with a title"}), 400
+
+    title = data.get("title")
+    if not isinstance(title, str) or not title.strip():
+        return jsonify({"error": "Issue title is required"}), 400
+
+    issue_data = {"title": title.strip()}
+    body = data.get("body")
+    if body is not None:
+        if not isinstance(body, str):
+            return jsonify({"error": "Issue body must be text"}), 400
+        issue_data["body"] = body
+
+    try:
+        response = requests.post(
+            f"https://api.github.com/repos/Manolis8/{repo}/issues",
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {app.config['GITHUB_TOKEN']}",
+            },
+            json=issue_data,
+            timeout=10,
+        )
+    except requests.RequestException:
+        return jsonify({"error": "Could not reach GitHub"}), 502
+
+    if response.status_code != 201:
+        return jsonify(response.json()), response.status_code
+
+    return jsonify(response.json()), 201
+
+
 
 
 # GET with query 

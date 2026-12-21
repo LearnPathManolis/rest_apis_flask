@@ -11,12 +11,78 @@
     </h3>
     <button onclick="showUsers()">Show users</button>
     <p id="users" style="white-space: pre-line;"></p>
+    <h3>Test GET user with API key</h3>
+    <form id="user-api-test">
+        <label for="user-id">User ID</label>
+        <input id="user-id" type="number" min="1" required>
+        <label for="api-key">API key</label>
+        <input id="api-key" type="password" required>
+        <button type="submit">Get user</button>
+    </form>
+    <pre id="user-api-result"></pre>
+    <h3>
+       Check by username on github what public repos people have
+    </h3>
+    <form id="repo-search">
+        <label for="github-username">Type GitHub username</label>
+        <input id="github-username" name="username" type="search" required>
+        <button type="submit">Show repos</button>
+    </form>
+    <pre id="repo-results"></pre>
     <script>
         async function showUsers() {
             const response = await fetch("/users");
-            const names = await response.json()
+            const names = await response.json();
             document.getElementById("users").textContent = names.join("\n");
         }
+
+        document.getElementById("user-api-test").addEventListener("submit", async (event) => {
+            event.preventDefault();
+
+            const userId = document.getElementById("user-id").value;
+            const apiKey = document.getElementById("api-key").value;
+            const result = document.getElementById("user-api-result");
+
+            try {
+                const response = await fetch(`/users/${encodeURIComponent(userId)}`, {
+                    headers: { "X-API-Key": apiKey }
+                });
+                const responseText = await response.text();
+
+                try {
+                    result.textContent = JSON.stringify(JSON.parse(responseText), null, 2);
+                } catch {
+                    result.textContent = responseText;
+                }
+            } catch (error) {
+                result.textContent = error.message || "Could not reach the server.";
+            }
+        });
+
+        document.getElementById("repo-search").addEventListener("submit", async (event) => {
+            event.preventDefault();
+
+            const username = document.getElementById("github-username").value.trim();
+            const results = document.getElementById("repo-results");
+            results.textContent = "";
+
+            try {
+                const response = await fetch(
+                    `/api/github/repos/${encodeURIComponent(username)}`
+                );
+                const repos = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(
+                        repos.error || `Request failed with status ${response.status}.`
+                    );
+                }
+
+                results.textContent = JSON.stringify(repos, null, 2);
+            } catch (error) {
+                results.textContent = error.message || "Could not reach the server.";
+            }
+        });
     </script>
 </body>
 </html>
