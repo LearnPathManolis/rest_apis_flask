@@ -151,3 +151,81 @@ of them for a vlaid one to see if ti works or not
 So we will first add a new key
 then we will test it works with both keys and then we will revoke the old one
 check that it woroks witht he enw key and no rpoblems arise we push to production
+
+
+
+Another exercises to make a new folder leak lab where i would test git to 
+checlk if i pushed online a secet key/token so as to knwo and go replace it
+
+install:
+On Windows, install Gitleaks once with:
+
+winget install --id Gitleaks.Gitleaks --exact
+
+Check that it is installed:
+
+gitleaks version
+
+To check the Git history for secrets that may have been committed or 
+pushed, open a terminal in the repo folder and run:
+
+git fetch --all
+gitleaks git --redact=100 --verbose .
+
+The output gives details for each finding, including the file,
+ line, commit, and rule that matched. The `--redact=100` option hides
+secret values in the output. To check just the current files, rather than
+the Git history, run:
+
+gitleaks dir --redact=100 .
+
+If Gitleaks finds a real key, revoke or replace it first. Cleaning 
+it out of Git does not make an exposed key safe again. 
+Do not commit or share reports or terminal output that reveal a real secret.
+
+
+Create a gitleaks.toml where you say to gitleaks what paths to nto 
+chekc for secrets if they have been commited or not in git
+
+
+PRE-COMMIT:
+
+Pre-commit runs checks automatically before Git creates a commit. I use it
+with Gitleaks so it checks the files I staged and warns me if one looks
+like it contains a secret. If the check finds a secret, the commit is
+stopped until I fix it.
+
+The rules are in .pre-commit-config.yaml. It uses the Gitleaks program
+already installed on this computer and scans staged changes before a
+commit. This does not replace checking the full Git history with
+`gitleaks git --redact=100 --verbose .`.
+
+Install pre-commit in this project's virtual environment:
+
+python -m venv .venv
+.\.venv\Scripts\python -m pip install pre-commit
+.\.venv\Scripts\pre-commit.exe install
+
+After that, Gitleaks runs when I try to commit. To run the staged-file hook
+manually:
+
+.\.venv\Scripts\pre-commit.exe run gitleaks-staged
+
+To test the hook, add a new fake token that Gitleaks recognizes to
+leak-lab/fake.py, then stage that file and run:
+
+git add .\leak-lab\fake.py
+.\.venv\Scripts\pre-commit.exe run gitleaks-staged
+
+The check should say Failed and redact the fake value. This means the hook
+caught it. The hook checks new staged changes, so an old fake key already
+in Git history is not enough for this test. If I try to commit the staged
+fake key, the hook should stop the commit. Never use a real key for this
+test.
+
+In normal use, I make my code changes and stage the files I want to commit.
+When I run `git commit`, the hook checks those staged changes first. If it
+finds a possible secret, the commit is stopped and no commit is made. I
+remove the secret from the change, use an environment variable instead,
+stage the fixed file, and try the commit again. If the check passes, Git
+creates the commit as usual.
