@@ -117,8 +117,6 @@ db.init_app(app)
 config is what your app needs to know, and env (environment variables) is where that information lives
 
 
-
-
 # exericses for config and env:
 generate a safe sectret with thsoe commahds:
 
@@ -339,3 +337,29 @@ git push --force-with-lease origin secrets:secrets
 The merge-base command must succeed before pushing. Only secrets was pushed;
 main was not changed. These commands document the completed cleanup. Do not
 rerun them on the already-cleaned branch.
+
+
+
+DOPPLER:
+After linking the repo to a Doppler project and removing 
+`load_dotenv()` from `config.py`, 
+run `doppler run -- python rest_api.py` 
+to supply secrets without a local `.env` file.
+
+ROTATING A KEY IN PRODUCTION:
+When I rotate a key, I keep the old one working while the new app starts
+and clients switch to the new key. Users keep the same website address;
+the hosting platform sends traffic to the new app, then drains the old one.
+I remove the old key after the old app is stopped. With one app instance,
+restarting can briefly interrupt the app.
+
+In the Doppler dashboard, I open the python_rest_api project and choose dev
+for practice, or prod for a real production change. I find SECRET_KEY and
+edit its value, keeping the old key and adding a comma followed by the new
+key. The value field should contain OLD_KEY,NEW_KEY. This is one Doppler
+secret with two keys, not two separate rows. I save the change.
+
+After the new app and clients work with the new key, I edit SECRET_KEY
+again and leave only NEW_KEY. I save, roll or restart the app so it loads
+the new value, and drain the old app before calling the old key revoked.
+These key names are examples, not real secrets.
