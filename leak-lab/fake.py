@@ -1,6 +1,6 @@
 import os
 
-AWS_SECRET = "[REDACTED]"
+aws = "[REDACTED]"
 
 def myfunction():
-    print(AWS_SECRET)
+    print(aws)
