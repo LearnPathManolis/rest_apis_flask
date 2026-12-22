@@ -229,3 +229,83 @@ finds a possible secret, the commit is stopped and no commit is made. I
 remove the secret from the change, use an environment variable instead,
 stage the fixed file, and try the commit again. If the check passes, Git
 creates the commit as usual.
+
+
+CLEAN A FILE FROM GIT HISTORY (PRACTICE CLONE):
+
+This rewrites Git history. Practise in history-cleanup-practice, not in
+the original project. Use only fake test secrets. The rewritten commit IDs
+will be different.
+
+Open PowerShell in the practice clone and make a virtual environment for
+git-filter-repo:
+
+cd C:\Users\manol\Desktop\LearnPath\history-cleanup-practice
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install git-filter-repo
+
+Remove leak-lab/fake.py from every commit and from the current checkout:
+
+.\.venv\Scripts\git-filter-repo.exe --force --path leak-lab/fake.py --invert-paths
+
+The --path option names the file. --invert-paths means keep everything
+except that path. --force skips git-filter-repo's fresh-clone safety check;
+only use it here because this is the disposable practice clone.
+
+Check that the file is no longer in the rewritten history or checkout, and
+scan the history again:
+
+git log --all --name-only --format= -- leak-lab/fake.py
+Test-Path .\leak-lab\fake.py
+gitleaks git --redact=100 --verbose .
+
+The history command should not list leak-lab/fake.py, Test-Path should say
+False, and Gitleaks should no longer report secrets from that file.
+
+This only changes the local clone. It does not change GitHub. To practise
+updating a remote, use a separate test repository and only fake values.
+Check the remote before pushing. A force-push rewrites the remote branch,
+but GitHub may retain unreachable old commits for a while.
+
+Cleaning history with git-filter-repo
+
+git-filter-repo rewrites commits. These are two different ways to clean
+history:
+
+Remove a file from every commit:
+
+.\.venv\Scripts\git-filter-repo.exe --force --path config_with_secret.py --invert-paths
+
+Replace a specific string throughout history while keeping the file.
+git-filter-repo applies each replacement to every matching occurrence in
+every commit, not only the current version. Create replacements.txt
+outside the repository and put this format in it, using only a fake value
+for practice:
+
+literal:OLD_FAKE_VALUE==>REMOVED
+
+If the whole line changed between commits and you want to replace the whole
+line, add one literal replacement for each old line version, with the safe
+line after `==>`. A normal edit in the current file only changes the latest
+version; it does not clean earlier commits.
+
+Then run:
+
+.\.venv\Scripts\git-filter-repo.exe --force --replace-text C:\path\outside\repo\replacements.txt
+
+Removing a file and replacing text are separate options for different
+cases. Both rewrite history and change commit IDs. If the rewritten
+history was already pushed, updating the remote requires a force-push.
+Coordinate first if anyone else uses the branch. For this exercise, use
+only the disposable practice clone and a separate test remote.
+
+
+APPLYING A HISTORY CLEANUP TO THE MAIN REPO:
+
+After the practice clone is clean, preserve any uncommitted work and make a
+backup before rewriting the main repo history. Choose whether to remove a
+file entirely or keep it and replace the exposed values. Rewrite only the
+affected branch, verify it with a redacted Gitleaks scan, then coordinate
+with collaborators and force-push the cleaned branch. A normal push cannot
+replace rewritten commit IDs. GitHub may keep unreachable old commits for
+a while, so revoke any real exposed credential first.
