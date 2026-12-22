@@ -181,6 +181,7 @@ gitleaks dir --redact=100 .
 
 If Gitleaks finds a real key, revoke or replace it first. Cleaning 
 it out of Git does not make an exposed key safe again. 
+
 Do not commit or share reports or terminal output that reveal a real secret.
 
 
@@ -309,3 +310,32 @@ affected branch, verify it with a redacted Gitleaks scan, then coordinate
 with collaborators and force-push the cleaned branch. A normal push cannot
 replace rewritten commit IDs. GitHub may keep unreachable old commits for
 a while, so revoke any real exposed credential first.
+
+The practice clone is only for testing the procedure. Do not merge or copy
+its rewritten history into the main repo. After you have checked the result
+in the clone, repeat the intended cleanup separately in the main repo.
+
+The practice exercise removed leak-lab/fake.py, but the main repo needed to
+keep that file and replace its fake values. So the main repo uses
+--replace-text, not --invert-paths. From PowerShell, the main-repo commands
+used were:
+
+cd C:\Users\manol\Desktop\LearnPath\python_rest_api
+git status --short
+& "..\history-cleanup-practice\.venv\Scripts\git-filter-repo.exe" --force --replace-text "$env:TEMP\learnpath-fake-key-replacements.txt"
+Test-Path .\leak-lab\fake.py
+gitleaks git --redact=100 --verbose --log-opts='--all -- leak-lab/fake.py' .
+
+The replacement file was prepared outside the repo with only fake values
+and deleted after verification. git-filter-repo removes the origin remote.
+After checking that origin/secrets has not moved ahead, the cleaned secrets
+branch was pushed with:
+
+git remote add origin https://github.com/LearnPathManolis/rest_apis_flask.git
+git fetch origin secrets
+git merge-base --is-ancestor origin/secrets secrets
+git push --force-with-lease origin secrets:secrets
+
+The merge-base command must succeed before pushing. Only secrets was pushed;
+main was not changed. These commands document the completed cleanup. Do not
+rerun them on the already-cleaned branch.
