@@ -57,6 +57,21 @@ But anyone who can reach your server can try calling its routes directly, not ju
 
 For a learning project running locally, that’s okay. Before putting it online, add authentication and check permissions on the backend, and don’t run Flask with debug=True in production. The .gitignore entry for *.db helps keep the database out of Git; it doesn’t control who can use your API.
 
+bff (backend for frontend):
+A bff is a backend made for one frontend. It can gather data from other
+services and return what that app needs. My Flask app could act like a
+simple bff for this webpage, but I have one backend, not multiple
+microservices or a separate bff for every frontend. I do not need to add
+more now.
+
+If I add mobile or voice apps later and they need different data or
+behavior, I could give each one its own bff and have them use shared
+backend services. The first picture shows one frontend using a bff. The
+second shows several frontends with separate bffs.
+
+![One frontend using a BFF](./BFF.png)
+![Several frontends with separate BFFs](./multiple_BFF.png)
+
 
 LEARN ENV:
 import os
@@ -363,3 +378,28 @@ After the new app and clients work with the new key, I edit SECRET_KEY
 again and leave only NEW_KEY. I save, roll or restart the app so it loads
 the new value, and drain the old app before calling the old key revoked.
 These key names are examples, not real secrets.
+
+payment webhook:
+The app reads WEBHOOK_SECRET from Doppler and checks POST
+/api/v1/webhooks/payments using the raw request body and the X-Signature
+header. The sender also includes a Unix X-Timestamp, and both are signed with
+the exact request body. The receiver rejects timestamps outside five
+minutes. This does not stop the same event being replayed inside that
+window; a real app should also remember event ids. A valid JSON event is
+printed and gets {"ok": true}. I should not log real payment details in
+production.
+
+stopping duplicate webhook events:
+A captured request can still be sent again while its timestamp is fresh. I
+store each event id in the database, where it must be unique. If the same id
+arrives again, I skip it and return 200 so the provider stops retrying. This
+demo remembers ids, but a real app should also track processing status so a
+failed event can be retried safely.
+
+The sender in send_webhook.py makes a sample event, signs the exact JSON
+bytes and timestamp with the same WEBHOOK_SECRET, and sends them to the
+receiver. Start Flask, then run `doppler run -- python send_webhook.py` in
+another terminal. Use `doppler run -- python send_webhook.py --age-seconds 3600`
+to send an hour-old timestamp and see it rejected. To send the same event id
+twice, run `doppler run -- python send_webhook.py --event-id evt_replay_drill`
+twice; the second response should say it was a duplicate.

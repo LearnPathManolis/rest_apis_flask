@@ -1,6 +1,11 @@
+import hashlib
+import hmac
+import json
+import time
+from sqlalchemy.exc import IntegrityError
 from flask import Flask, request, jsonify, render_template
 from flask_sqlalchemy import SQLAlchemy
-from database import db, User, users, visitors, Visits
+from database import db, User, users, visitors, Visits, WebhookEvent
 from config import Config
 import requests
 from auth import require_api_key
@@ -13,6 +18,58 @@ db.init_app(app)
 
 with app.app_context():
     db.create_all()
+
+
+@app.route("/api/v1/webhooks/payments", methods=["POST"])
+def payment_webhook():
+    body = request.get_data()
+    timestamp_header = request.headers.get("X-Timestamp", "")
+    signature = request.headers.get("X-Signature", "")
+
+    try:
+        timestamp = int(timestamp_header)
+    except ValueError:
+        return jsonify({"error": "Invalid timestamp or signature"}), 401
+
+    if abs(int(time.time()) - timestamp) > 300:
+        return jsonify({"error": "Invalid timestamp or signature"}), 401
+
+    signed_body = f"{timestamp_header}.".encode("utf-8") + body
+    expected_signature = hmac.new(
+        app.config["WEBHOOK_SECRET"].encode(),
+        signed_body,
+        hashlib.sha256,
+    ).hexdigest()
+
+    if not signature or not hmac.compare_digest(signature, expected_signature):
+        return jsonify({"error": "Invalid timestamp or signature"}), 401
+
+    try:
+        event = json.loads(body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return jsonify({"error": "Invalid JSON"}), 400
+
+    if not isinstance(event, dict):
+        return jsonify({"error": "Event must be a JSON object"}), 400
+
+    # the sender's id lets the database recognize a repeated event
+    event_id = event.get("id")
+    if not isinstance(event_id, str) or not event_id.strip():
+        return jsonify({"error": "Event id is required"}), 400
+    event_id = event_id.strip()
+
+    db.session.add(WebhookEvent(event_id=event_id))
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        if db.session.get(WebhookEvent, event_id) is not None:
+            # acknowledge repeats without printing the event again
+            return jsonify({"ok": True, "duplicate": True}), 200
+        raise
+
+    print(event)
+    return jsonify({"ok": True}), 200
 
 
 @app.route("/")
