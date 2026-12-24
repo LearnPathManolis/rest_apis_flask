@@ -1,3 +1,4 @@
+from pathlib import Path
 import hashlib
 import hmac
 import json
@@ -10,7 +11,12 @@ from config import Config
 import requests
 from auth import require_api_key
 
-app = Flask(__name__)
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+app = Flask(
+    __name__,
+    template_folder=str(PROJECT_ROOT / "frontend" / "templates"),
+    instance_path=str(PROJECT_ROOT / "instance"),
+)
 
 # connect flask to sqlite and bind db to THIS app
 app.config.from_object(Config)

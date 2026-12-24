@@ -53,7 +53,7 @@ Done when all your Postman requests still work and the data survives a server re
 Security evaluation:
 You’ve got the basic idea right: the frontend sends requests, and Flask does the work on the server. People generally can’t read your Python source just by calling your API—they see the responses you send back.
 
-But anyone who can reach your server can try calling its routes directly, not just through your buttons. In rest_api.py, there’s currently no login or permission check, so the GET routes can reveal data, and the PATCH/DELETE routes can change or delete it. Hiding those buttons in the frontend wouldn’t prevent that.
+But anyone who can reach your server can try calling its routes directly, not just through your buttons. In backend/api/rest_api.py, there’s currently no login or permission check, so the GET routes can reveal data, and the PATCH/DELETE routes can change or delete it. Hiding those buttons in the frontend wouldn’t prevent that.
 
 For a learning project running locally, that’s okay. Before putting it online, add authentication and check permissions on the backend, and don’t run Flask with debug=True in production. The .gitignore entry for *.db helps keep the database out of Git; it doesn’t control who can use your API.
 
@@ -69,8 +69,19 @@ behavior, I could give each one its own bff and have them use shared
 backend services. The first picture shows one frontend using a bff. The
 second shows several frontends with separate bffs.
 
-![One frontend using a BFF](./BFF.png)
-![Several frontends with separate BFFs](./multiple_BFF.png)
+![One frontend using a BFF](./resources/images/BFF.png)
+![Several frontends with separate BFFs](./resources/images/multiple_BFF.png)
+
+project structure:
+I made these folders because the webpage, flask app, lessons and images were
+all mixed together and getting harder to find. I kept the existing file
+names and did not split up the code. This is still one flask backend, not
+microservices.
+
+`frontend/templates/` has the webpage. `backend/api/` has the flask app and
+its supporting python files. `resources/` holds lessons, images and postman
+materials. The requirements files, readme, virtual environments and
+database folder stay at the project root.
 
 
 LEARN ENV:
@@ -94,14 +105,14 @@ called:
 #MANAGE multiple envs for testing and prod and developement
 you name them as this: .env_testing, .env_prod, .env_dev
 
-![Multiple environment setup](./mul_envs.png)#
+![Multiple environment setup](./resources/images/mul_envs.png)#
 
 Impartant!!! dont ever print the variables of the env secrets
 
 # learn config where you call the constants from env:
 -----------------------------
 example:
-config.py
+backend/api/config.py
 
 import os
 from dotenv import load_dotenv
@@ -152,7 +163,7 @@ count is stored in the database, not Flask `session`.
 Remeber that to make the debug=false in the flask app
 
 
-I  jus tmade auth.py so that some endpoints requre the api key in order to be
+I  jus tmade backend/api/auth.py so that some endpoints requre the api key in order to be
 able for the user to acces the endpoint
 
 
@@ -356,9 +367,9 @@ rerun them on the already-cleaned branch.
 
 
 DOPPLER:
-After linking the repo to a Doppler project and removing 
-`load_dotenv()` from `config.py`, 
-run `doppler run -- python rest_api.py` 
+After linking the repo to a Doppler project and removing
+`load_dotenv()` from `backend/api/config.py`,
+run `doppler run -- python backend/api/rest_api.py`
 to supply secrets without a local `.env` file.
 
 ROTATING A KEY IN PRODUCTION:
@@ -396,10 +407,10 @@ arrives again, I skip it and return 200 so the provider stops retrying. This
 demo remembers ids, but a real app should also track processing status so a
 failed event can be retried safely.
 
-The sender in send_webhook.py makes a sample event, signs the exact JSON
+The sender in backend/api/send_webhook.py makes a sample event, signs the exact JSON
 bytes and timestamp with the same WEBHOOK_SECRET, and sends them to the
-receiver. Start Flask, then run `doppler run -- python send_webhook.py` in
-another terminal. Use `doppler run -- python send_webhook.py --age-seconds 3600`
+receiver. Start Flask, then run `doppler run -- python backend/api/send_webhook.py` in
+another terminal. Use `doppler run -- python backend/api/send_webhook.py --age-seconds 3600`
 to send an hour-old timestamp and see it rejected. To send the same event id
-twice, run `doppler run -- python send_webhook.py --event-id evt_replay_drill`
+twice, run `doppler run -- python backend/api/send_webhook.py --event-id evt_replay_drill`
 twice; the second response should say it was a duplicate.

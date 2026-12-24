@@ -5,5 +5,5 @@ postman/
 *.db
 __pycache__/
 .env
-lessons/
+/resources/lessons/
 transcribe.py
