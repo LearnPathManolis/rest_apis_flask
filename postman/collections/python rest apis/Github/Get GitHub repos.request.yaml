@@ -1,0 +1,18 @@
+$kind: http-request
+name: Get GitHub repos
+order: 1000
+url: '{{base_url}}/github/repos/Manolis8'
+method: GET
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status is 200", () => pm.response.to.have.status(200));
+      pm.test("Every repo has name and url", () => {
+        const repos = pm.response.json();
+        pm.expect(repos).to.be.an("array");
+        repos.forEach(r => {
+          pm.expect(r).to.have.property("name");
+          pm.expect(r).to.have.property("url");
+        });
+      });

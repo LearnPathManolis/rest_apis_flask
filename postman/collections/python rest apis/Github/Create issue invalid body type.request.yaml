@@ -1,0 +1,20 @@
+$kind: http-request
+name: Create issue invalid body type
+order: 4000
+url: '{{base_url}}/repos/Manolis8/test-repo/issues'
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "title": "Test issue",
+      "body": 123
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status is 400", () => pm.response.to.have.status(400));
+      pm.test("Error says body must be text", () => {
+        pm.expect(pm.response.json().error).to.eql("Issue body must be text");
+      });

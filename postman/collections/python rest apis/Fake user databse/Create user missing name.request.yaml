@@ -1,0 +1,19 @@
+$kind: http-request
+name: Create user missing name
+order: 9000
+url: '{{base_url}}/create-user'
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "email": "noname@example.com"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status is 400", () => pm.response.to.have.status(400));
+      pm.test("Message asks for a name", () => {
+        pm.expect(pm.response.text()).to.include("didnt give a name");
+      });

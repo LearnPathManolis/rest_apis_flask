@@ -1,0 +1,15 @@
+$kind: http-request
+name: Get user not found
+order: 4000
+url: '{{base_url}}/users/999999'
+method: GET
+headers:
+  X-API-Key: '{{api_key}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status is 404", () => pm.response.to.have.status(404));
+      pm.test("Message mentions user not found", () => {
+        pm.expect(pm.response.text()).to.include("User not found");
+      });

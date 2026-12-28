@@ -1,0 +1,12 @@
+$kind: http-request
+name: Delete user not found
+order: 6000
+url: '{{base_url}}/users/999999'
+method: DELETE
+headers:
+  X-API-Key: '{{api_key}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status is 404", () => pm.response.to.have.status(404));

@@ -1,0 +1,15 @@
+$kind: http-request
+name: List user names
+order: 7000
+url: '{{base_url}}/users'
+method: GET
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status is 200", () => pm.response.to.have.status(200));
+      pm.test("Response is an array of strings", () => {
+        const names = pm.response.json();
+        pm.expect(names).to.be.an("array");
+        names.forEach(n => pm.expect(n).to.be.a("string"));
+      });

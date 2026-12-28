@@ -79,9 +79,10 @@ names and did not split up the code. This is still one flask backend, not
 microservices.
 
 `frontend/templates/` has the webpage. `backend/api/` has the flask app and
-its supporting python files. `resources/` holds lessons, images and postman
-materials. The requirements files, readme, virtual environments and
-database folder stay at the project root.
+its supporting python files. `resources/` holds lessons and images. `postman/` has
+my api tests, explained in POSTMAN TESTS at the end. The requirements files, readme, virtual environments and
+database folder stay at the project root. Api routes use `/api/v1/`; the
+webpage itself stays at `/`.
 
 
 LEARN ENV:
@@ -414,3 +415,35 @@ another terminal. Use `doppler run -- python backend/api/send_webhook.py --age-s
 to send an hour-old timestamp and see it rejected. To send the same event id
 twice, run `doppler run -- python backend/api/send_webhook.py --event-id evt_replay_drill`
 twice; the second response should say it was a duplicate.
+
+
+POSTMAN TESTS:
+I keep my postman requests in the repo so the tests stay together with the
+code. Each request also checks the answer, for example that a wrong user id
+gives a 400.
+
+what is in the postman folder:
+- `postman/collections/python rest apis/` has all the requests. Every request
+  is its own `.request.yaml` file
+- `Github/` inside it tests the github repos and issues routes
+- `Fake user databse/` inside it tests users, visits and the payment webhook
+- `.resources/definition.yaml` has the variables: base_url, api_key and user_id
+- `postman/run-tests.ps1` is the script that runs all of them
+
+api_key stays empty in the collection. I never save the real key there,
+because this folder goes to git.
+
+# install the postman cli (it's npm, not pip)
+npm install -g postman-cli
+
+# log in
+postman login
+
+# start the app and leave it running
+doppler run -- python backend/api/rest_api.py
+
+# run the tests in a second powershell terminal, from the python_rest_api folder
+doppler run -- powershell -File postman/run-tests.ps1
+
+# I didn't write run-tests.ps1 myself, I told claude to make it for me. It tries
+# every key in SECRET_KEY and runs the postman tests with the first one that works

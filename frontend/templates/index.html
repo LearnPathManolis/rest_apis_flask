@@ -31,7 +31,7 @@
     <pre id="repo-results"></pre>
     <script>
         async function showUsers() {
-            const response = await fetch("/users");
+            const response = await fetch("/api/v1/users");
             const names = await response.json();
             document.getElementById("users").textContent = names.join("\n");
         }
@@ -44,7 +44,7 @@
             const result = document.getElementById("user-api-result");
 
             try {
-                const response = await fetch(`/users/${encodeURIComponent(userId)}`, {
+                const response = await fetch(`/api/v1/users/${encodeURIComponent(userId)}`, {
                     headers: { "X-API-Key": apiKey }
                 });
                 const responseText = await response.text();
@@ -68,7 +68,7 @@
 
             try {
                 const response = await fetch(
-                    `/api/github/repos/${encodeURIComponent(username)}`
+                    `/api/v1/github/repos/${encodeURIComponent(username)}`
                 );
                 const repos = await response.json();
 

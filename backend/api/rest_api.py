@@ -1,22 +1,27 @@
-from pathlib import Path
 import hashlib
 import hmac
 import json
 import time
+from pathlib import Path
 from sqlalchemy.exc import IntegrityError
-from flask import Flask, request, jsonify, render_template
+from flask import Flask, request, jsonify, render_template, Blueprint
 from flask_sqlalchemy import SQLAlchemy
 from database import db, User, users, visitors, Visits, WebhookEvent
 from config import Config
 import requests
 from auth import require_api_key
 
+# i moved these folders, so flask needs their new paths and the old database location
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 app = Flask(
     __name__,
     template_folder=str(PROJECT_ROOT / "frontend" / "templates"),
     instance_path=str(PROJECT_ROOT / "instance"),
 )
+
+
+# all api routes share this versioned prefix
+bp = Blueprint("api", __name__, url_prefix="/api/v1")
 
 # connect flask to sqlite and bind db to THIS app
 app.config.from_object(Config)
@@ -26,7 +31,7 @@ with app.app_context():
     db.create_all()
 
 
-@app.route("/api/v1/webhooks/payments", methods=["POST"])
+@bp.post("/webhooks/payments")
 def payment_webhook():
     body = request.get_data()
     timestamp_header = request.headers.get("X-Timestamp", "")
@@ -86,7 +91,7 @@ def home():
 #anything inside <> will be abel to retrieved and put isndie a method 
 # as input
 
-@app.route("/users/<user_id>", methods=["PATCH","GET", "DELETE"])
+@bp.route("/users/<user_id>", methods=["PATCH","GET", "DELETE"])
 @require_api_key
 def edit_and_see_users(user_id):
 
@@ -132,7 +137,7 @@ def edit_and_see_users(user_id):
 
 
 #here we make an endpitn  that counts the visits
-@app.route("/visits", methods=["GET", "POST"])
+@bp.route("/visits", methods=["GET", "POST"])
 def visits():
     visit_count = db.session.scalar(
         db.select(Visits).order_by(Visits.id).limit(1)
@@ -155,7 +160,7 @@ def visits():
 
 # get public repos with a specified username
 
-@app.route("/api/github/repos/<username>", methods=["GET"])
+@bp.route("/github/repos/<username>", methods=["GET"])
 def github_repos(username):
     try:
         response = requests.get(
@@ -185,7 +190,7 @@ def github_repos(username):
 
 
 # try to create an issue to a public repo, i should get a method not allowed error
-@app.route("/repos/Manolis8/<repo>/issues", methods=["POST"])
+@bp.route("/repos/Manolis8/<repo>/issues", methods=["POST"])
 def github_issues(repo):
     data = request.get_json()
     if not isinstance(data, dict):
@@ -224,7 +229,7 @@ def github_issues(repo):
 
 
 # GET with query 
-@app.route("/users", methods=["GET"])
+@bp.route("/users", methods=["GET"])
 def usersbyname():
     name = request.args.get("name")
 
@@ -236,7 +241,7 @@ def usersbyname():
 
 
 #POST
-@app.route("/create-user", methods=["POST"])
+@bp.route("/create-user", methods=["POST"])
 def add_user():
     data = request.get_json()
 
@@ -253,6 +258,20 @@ def add_user():
     db.session.commit()
 
     return jsonify(data), 201
+
+app.register_blueprint(bp)
+
+
+# return json instead of flask's default html error pages
+@app.errorhandler(404)
+def not_found(e):
+    return jsonify({"error": "not found"}), 404
+
+
+@app.errorhandler(405)
+def bad_method(e):
+    return jsonify({"error": "method not allowed"}), 405
+
 
 if __name__ == "__main__":
     #run debug == true if you are not in prod

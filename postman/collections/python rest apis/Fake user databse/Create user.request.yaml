@@ -1,0 +1,22 @@
+$kind: http-request
+name: Create user
+order: 8000
+url: '{{base_url}}/create-user'
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "name": "Test User",
+      "email": "test.user@example.com"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status is 201", () => pm.response.to.have.status(201));
+      pm.test("Created user echoes name and email", () => {
+        const body = pm.response.json();
+        pm.expect(body.name).to.eql("Test User");
+        pm.expect(body.email).to.eql("test.user@example.com");
+      });

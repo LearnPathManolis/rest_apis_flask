@@ -1,0 +1,18 @@
+$kind: http-request
+name: Get user
+order: 1000
+url: '{{base_url}}/users/{{user_id}}'
+method: GET
+headers:
+  X-API-Key: '{{api_key}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status is 200", () => pm.response.to.have.status(200));
+      pm.test("Response is JSON", () => pm.response.to.be.json);
+      pm.test("User has an id", () => {
+        const user = pm.response.json();
+        pm.expect(user).to.have.property("id");
+      });
+      pm.test("Response time under 1000ms", () => pm.expect(pm.response.responseTime).to.be.below(1000));
