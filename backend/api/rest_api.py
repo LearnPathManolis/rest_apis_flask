@@ -4,18 +4,18 @@ import json
 import time
 from pathlib import Path
 from sqlalchemy.exc import IntegrityError
-from flask import Flask, request, jsonify, render_template, Blueprint
+from flask import Flask, request, jsonify, Blueprint
+from flask_cors import CORS
 from flask_sqlalchemy import SQLAlchemy
 from database import db, User, users, visitors, Visits, WebhookEvent
 from config import Config
 import requests
 from auth import require_api_key
 
-# i moved these folders, so flask needs their new paths and the old database location
+# i moved these folders, so flask needs the old database location
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 app = Flask(
     __name__,
-    template_folder=str(PROJECT_ROOT / "frontend" / "templates"),
     instance_path=str(PROJECT_ROOT / "instance"),
 )
 
@@ -25,6 +25,10 @@ bp = Blueprint("api", __name__, url_prefix="/api/v1")
 
 # connect flask to sqlite and bind db to THIS app
 app.config.from_object(Config)
+
+# only my webpage is allowed to read the api from a browser
+CORS(app, resources={r"/api/*": {"origins": app.config["FRONTEND_ORIGIN"]}})
+
 db.init_app(app)
 
 with app.app_context():
@@ -81,11 +85,6 @@ def payment_webhook():
 
     print(event)
     return jsonify({"ok": True}), 200
-
-
-@app.route("/")
-def home():
-    return render_template("index.html")
 
 
 #anything inside <> will be abel to retrieved and put isndie a method 

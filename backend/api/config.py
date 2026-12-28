@@ -7,6 +7,7 @@ class Config:
     SECRET_KEY = [k.strip() for k in os.environ.get("SECRET_KEY", "").split(",") if k.strip()]
     GITHUB_TOKEN = os.environ["GITHUB_TOKEN"]
     WEBHOOK_SECRET = os.environ["WEBHOOK_SECRET"]
+    FRONTEND_ORIGIN = os.environ["FRONTEND_ORIGIN"]
 
     if not SECRET_KEY:
         raise RuntimeError("SECRET_KEY is not set")

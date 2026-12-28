@@ -53,7 +53,7 @@ Done when all your Postman requests still work and the data survives a server re
 Security evaluation:
 You’ve got the basic idea right: the frontend sends requests, and Flask does the work on the server. People generally can’t read your Python source just by calling your API—they see the responses you send back.
 
-But anyone who can reach your server can try calling its routes directly, not just through your buttons. In backend/api/rest_api.py, there’s currently no login or permission check, so the GET routes can reveal data, and the PATCH/DELETE routes can change or delete it. Hiding those buttons in the frontend wouldn’t prevent that.
+But anyone who can reach your server can try calling its routes directly, not just through your buttons. In backend/api/rest_api.py, only `/users/<user_id>` checks the api key. The other routes are still open, so anyone who can reach my server can call them. Hiding those buttons in the frontend wouldn’t prevent that.
 
 For a learning project running locally, that’s okay. Before putting it online, add authentication and check permissions on the backend, and don’t run Flask with debug=True in production. The .gitignore entry for *.db helps keep the database out of Git; it doesn’t control who can use your API.
 
@@ -78,11 +78,49 @@ all mixed together and getting harder to find. I kept the existing file
 names and did not split up the code. This is still one flask backend, not
 microservices.
 
-`frontend/templates/` has the webpage. `backend/api/` has the flask app and
+`frontend/` has the webpage. `backend/api/` has the flask app and
 its supporting python files. `resources/` holds lessons and images. `postman/` has
 my api tests, explained in POSTMAN TESTS at the end. The requirements files, readme, virtual environments and
-database folder stay at the project root. Api routes use `/api/v1/`; the
-webpage itself stays at `/`.
+database folder stay at the project root. Api routes use `/api/v1/`.
+
+Flask is now only the api, it doesn't show the webpage anymore. The webpage
+runs on its own port, so I need two terminals, both from the python_rest_api
+folder:
+
+# terminal 1: the api, http://localhost:5000
+doppler run -- python backend/api/rest_api.py
+
+# terminal 2: the webpage, http://localhost:5500
+cd frontend
+python -m http.server 5500
+
+connecting the webpage to the api:
+I split the webpage into three files in `frontend/`:
+- `index.html` has only the html
+- `config.js` has the address of the api. Everyone can read this file in the
+  browser, so I only put public values here, never secrets
+- `app.js` has the javascript that calls the api
+
+CORS error:
+The webpage is on port 5500 and the api is on port 5000, so for the browser
+they are two different origins. When I click a button, the request gets to
+flask and flask answers, but flask doesn't say that port 5500 is allowed. So
+the browser doesn't let my javascript read the answer. It works in postman
+because postman is not a browser.
+
+I fixed it with flask-cors in `backend/api/rest_api.py`. It allows only the
+address in FRONTEND_ORIGIN, which I keep in doppler because it will be
+different when the site is online. Locally it is http://localhost:5500.
+
+who sends the api key:
+Only the get user button sends the api key, and I type it in the form myself.
+I never write the key in `app.js` or `config.js`, because everyone who opens
+the page can read them. This is okay for practice, but a real website should
+use a login, because I can't give my key to every visitor.
+
+Right now only `/users/<user_id>` checks the api key. Before I put this online
+I also need to protect `/create-user` and the github issues route, because
+the issues route uses my github token.
 
 
 LEARN ENV:

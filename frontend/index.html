@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+</head>
+<body>
+    <p>Visits: <span id="visits">...</span></p>
+    <h3>
+       See all users
+    </h3>
+    <button onclick="showUsers()">Show users</button>
+    <p id="users" style="white-space: pre-line;"></p>
+    <h3>Test GET user with API key</h3>
+    <form id="user-api-test">
+        <label for="user-id">User ID</label>
+        <input id="user-id" type="number" min="1" required>
+        <label for="api-key">API key</label>
+        <input id="api-key" type="password" required>
+        <button type="submit">Get user</button>
+    </form>
+    <pre id="user-api-result"></pre>
+    <h3>
+       Check by username on github what public repos people have
+    </h3>
+    <form id="repo-search">
+        <label for="github-username">Type GitHub username</label>
+        <input id="github-username" name="username" type="search" required>
+        <button type="submit">Show repos</button>
+    </form>
+    <pre id="repo-results"></pre>
+    <script src="config.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
