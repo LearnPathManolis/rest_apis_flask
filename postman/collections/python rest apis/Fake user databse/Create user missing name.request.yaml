@@ -1,7 +1,7 @@
 $kind: http-request
 name: Create user missing name
 order: 9000
-url: '{{base_url}}/create-user'
+url: '{{base_url}}/users'
 method: POST
 body:
   type: json

@@ -1,7 +1,7 @@
 $kind: http-request
 name: Create user
 order: 8000
-url: '{{base_url}}/create-user'
+url: '{{base_url}}/users'
 method: POST
 body:
   type: json
@@ -14,9 +14,15 @@ scripts:
   - type: afterResponse
     language: text/javascript
     code: |-
-      pm.test("Status is 201", () => pm.response.to.have.status(201));
-      pm.test("Created user echoes name and email", () => {
+      // 409 is also fine: the test user already exists from an earlier run
+      pm.test("Status is 201 or 409", () => pm.expect(pm.response.code).to.be.oneOf([201, 409]));
+      pm.test("Created user echoes name and email, or says it exists", () => {
         const body = pm.response.json();
+        if (pm.response.code === 409) {
+          pm.expect(body.error).to.eql("email already exists");
+          return;
+        }
+        pm.expect(body).to.have.property("id");
         pm.expect(body.name).to.eql("Test User");
         pm.expect(body.email).to.eql("test.user@example.com");
       });

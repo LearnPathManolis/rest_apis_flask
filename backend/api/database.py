@@ -1,4 +1,5 @@
 from flask_sqlalchemy import SQLAlchemy
+from crypto import decrypt_email
 
 # created without an app; rest_api.py binds it with db.init_app(app)
 db = SQLAlchemy()
@@ -9,7 +10,9 @@ users = db.Table(
     db.metadata,
     db.Column("id", db.Integer, primary_key=True),
     db.Column("name", db.String, nullable=False),
-    db.Column("email", db.String, unique=True, nullable=False),
+    db.Column("email_encrypted", db.LargeBinary, nullable=False),   # Fernet token
+    db.Column("email_lookup", db.String(64), unique=True, nullable=False),  # blind index
+    # password_hash comes later, in the login bundle
 )
 
 
@@ -26,8 +29,9 @@ visitors = db.Table(
 class User(db.Model):
     __table__ = users
 
+    # never put password_hash in here
     def to_dict(self):
-        return {"id": self.id, "name": self.name, "email": self.email}
+        return {"id": self.id, "name": self.name, "email": decrypt_email(self.email_encrypted)}
 
 
 # make a table to count the num of visitors

@@ -79,20 +79,23 @@ names and did not split up the code. This is still one flask backend, not
 microservices.
 
 `frontend/` has the webpage. `backend/api/` has the flask app and
-its supporting python files. `resources/` holds lessons and images. `postman/` has
-my api tests, explained in POSTMAN TESTS at the end. The requirements files, readme, virtual environments and
-database folder stay at the project root. Api routes use `/api/v1/`.
+its supporting python files. `backend/instance/` has the database, and
+`backend/` also has requirements.txt and .env.example, because only the api
+uses them. `resources/` holds lessons and images. `postman/` has
+my api tests, explained in POSTMAN TESTS at the end. The readme and virtual environments
+stay at the project root. Api routes use `/api/v1/`.
 
-Flask is now only the api, it doesn't show the webpage anymore. The webpage
-runs on its own port, so I need two terminals, both from the python_rest_api
-folder:
+Flask is now only the api, it doesn't show the webpage anymore. Nginx shows the
+webpage and sends the api requests to flask, so I need both running:
 
-# terminal 1: the api, http://localhost:5000
+# terminal 1, from the python_rest_api folder: the api
 doppler run -- python backend/api/rest_api.py
 
-# terminal 2: the webpage, http://localhost:5500
-cd frontend
-python -m http.server 5500
+# terminal 2: nginx. I have to be in its folder
+cd "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\nginxinc.nginx*\nginx-*"
+start nginx
+
+Then I open http://myapi.test:8080. How nginx works is explained in NGINX.
 
 connecting the webpage to the api:
 I split the webpage into three files in `frontend/`:
@@ -102,15 +105,188 @@ I split the webpage into three files in `frontend/`:
 - `app.js` has the javascript that calls the api
 
 CORS error:
-The webpage is on port 5500 and the api is on port 5000, so for the browser
-they are two different origins. When I click a button, the request gets to
-flask and flask answers, but flask doesn't say that port 5500 is allowed. So
-the browser doesn't let my javascript read the answer. It works in postman
-because postman is not a browser.
+Before nginx, the webpage was on port 5500 and the api on port 5000, so for the
+browser they were two different origins. When I clicked a button, the request
+got to flask and flask answered, but flask didn't say that port 5500 was
+allowed. So the browser didn't let my javascript read the answer. It worked in
+postman because postman is not a browser.
 
 I fixed it with flask-cors in `backend/api/rest_api.py`. It allows only the
-address in FRONTEND_ORIGIN, which I keep in doppler because it will be
-different when the site is online. Locally it is http://localhost:5500.
+addresses in FRONTEND_ORIGIN, which I keep in doppler because they will be
+different when the site is online. Locally I have two, separated by a comma:
+http://localhost:5500,http://myapi.test:8080
+
+Now the webpage and the api have the same origin, so the browser has nothing
+to block. I keep flask-cors only in case I run the webpage on its own port
+again. For that I also have to put http://localhost:5000/api/v1 back in
+`config.js`.
+
+NGINX:
+what I did:
+I put nginx in front of my app. Nginx is a server that gets every request first
+and decides where it goes. This is called a reverse proxy.
+
+1. I installed nginx on my computer
+2. I added myapi.test to my hosts file, so I have my own local address
+3. In nginx.conf I told nginx to listen on port 8080, show the files in
+   `frontend/`, and send everything that starts with /api/ to flask
+4. I changed `API_URL` in `config.js` to `/api/v1`, so the page calls the api
+   through nginx
+5. I added ProxyFix in `backend/api/rest_api.py`, so flask sees the real ip of
+   the visitor
+
+why I did all this, in simple words:
+I think of my app as a restaurant. Flask is the kitchen and nginx is the waiter.
+I had three problems, and each fix led to the next one.
+
+1. The browser blocked my page. The page and the api had different addresses, so
+   I got the CORS error. I put nginx in front of both, and now they have the
+   same address.
+   The customers talk only to the waiter, they don't need to know there is a
+   kitchen.
+
+2. Flask couldn't see who was calling. Every request came from nginx, so all
+   visitors looked the same. If one person sends too many requests, I want to
+   block only that person. Now nginx writes the real ip on a note, and ProxyFix
+   tells flask to read it.
+   The waiter writes the table number on each order.
+
+3. Someone could fake the note. If they reach flask directly, they can write any
+   ip they want. Flask only accepts requests from my own computer, so other
+   devices have to go through nginx.
+   The customers can't walk into the kitchen with their own orders.
+
+I don't really need this for a small app on my computer. I did it to practise,
+because real websites are usually built this way. The details are below.
+
+how I set it up:
+# 1. download nginx (windows)
+winget install --id nginxinc.nginx --exact
+
+# 2. go to the nginx folder. I run every nginx command from here
+cd "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\nginxinc.nginx*\nginx-*"
+
+# 3. open notepad as administrator, open this file and add the line below
+C:\Windows\System32\drivers\etc\hosts
+
+127.0.0.1  myapi.test
+
+# 4. open conf\nginx.conf and replace the server { ... } block with mine
+server {
+    listen 8080;
+    server_name myapi.test;
+
+    # the webpage
+    location / {
+        root   C:/Users/manol/Desktop/LearnPath/python_rest_api/frontend;
+        index  index.html;
+    }
+
+    # the api, goes to flask
+    location /api/ {
+        proxy_pass http://127.0.0.1:5000;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+
+# 5. check that the file has no mistakes, then start nginx
+nginx -t
+start nginx
+
+# to stop it
+nginx -s quit
+
+what the lines mean:
+- `listen 8080` is the port nginx uses
+- `server_name` is the address I open in the browser
+- `root` is the folder with my webpage
+- `proxy_pass` is where flask is running
+- `proxy_set_header` adds the notes for flask, for example the visitor's real ip
+
+how it works:
+Nginx is the only door to my app. The browser talks to nginx, and nginx decides
+where each request goes:
+
+browser -> nginx (port 8080) -> /        the files in frontend/
+                             -> /api/... flask on 127.0.0.1:5000
+
+why I use it:
+- the webpage and the api have the same address, so I get no CORS errors
+- other devices can't reach flask directly, they have to go through nginx
+- later it can also do https and limit how many requests someone sends
+
+`API_URL` in `config.js` is only `/api/v1`, without a domain. The browser adds
+the address of the page by itself, so it also works when I have a real domain.
+It is not in doppler because it isn't a secret, everyone can see it in the
+browser.
+
+`myapi.test` is not a real domain. I added it to the hosts file of my computer,
+so it works only here. The nginx settings are in conf/nginx.conf in the nginx
+folder, not in this repo. After I change them, I run these in that folder:
+
+nginx -t
+nginx -s reload
+
+seeing the real ip of a visitor (ProxyFix):
+Every request reaches flask from nginx, so flask thought that every visitor was
+127.0.0.1. Then my logs are useless, and if I limit requests by ip, one person
+who sends too many blocks everyone.
+
+Nginx writes the real ip in a header called X-Forwarded-For. ProxyFix in
+`backend/api/rest_api.py` puts that ip in `request.remote_addr`:
+
+ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
+
+`x_for=1` means there is 1 proxy in front of flask, so flask trusts only the
+last ip, the one nginx added. If a visitor sends a fake ip through nginx, flask
+ignores it. `x_proto=1` tells flask if the visitor used http or https. I don't
+use `x_host=1`, because my nginx doesn't set that header, so a visitor could
+fake it.
+
+the danger: if someone reaches flask without nginx, they can send any ip and
+flask believes it. That's why flask only listens on 127.0.0.1. I never run it
+with host="0.0.0.0".
+
+To check it, I open `/api/v1/whoami`. With myapi.test on my own computer it
+shows 127.0.0.1, which is correct because the visitor is my computer. With my
+wifi address, http://MY_WIFI_IP:8080/api/v1/whoami, it shows the real ip. I
+should remove this route before I go online.
+
+WEBSOCKETS (only theory for now):
+With normal http the browser asks, the server answers, and it's done. The server
+can't send something later by itself. A websocket stays open, like a phone call,
+so both sides can send messages at any time.
+
+It starts as a normal http request that asks to "upgrade". The server answers
+with 101 Switching Protocols, and then the connection stays open.
+
+when I would use one:
+- a chat
+- a live game, or many people editing the same document
+- anything where both sides send messages all the time
+
+when I don't need one:
+- normal things like get users or create user: http is enough
+- something that changes slowly: the page can ask again every few seconds. This
+  is called polling
+- only the server sends updates, like notifications or a progress bar:
+  server-sent events (SSE) are simpler
+
+ws and wss:
+http has https, and ws has wss. wss is encrypted. If my page uses https, I have
+to use wss, because the browser blocks ws there.
+
+if I need one later:
+- flask-sock adds websockets to flask
+- nginx needs extra lines (Upgrade and Connection), or it won't work
+- flask-cors doesn't protect websockets, so I have to check which website is
+  connecting
+- I need to check who the user is, like with every other route
+
+I didn't build one because my app doesn't need it yet.
 
 who sends the api key:
 Only the get user button sends the api key, and I type it in the form myself.
@@ -119,7 +295,7 @@ the page can read them. This is okay for practice, but a real website should
 use a login, because I can't give my key to every visitor.
 
 Right now only `/users/<user_id>` checks the api key. Before I put this online
-I also need to protect `/create-user` and the github issues route, because
+I also need to protect `POST /users` and the github issues route, because
 the issues route uses my github token.
 
 
@@ -428,6 +604,85 @@ After the new app and clients work with the new key, I edit SECRET_KEY
 again and leave only NEW_KEY. I save, roll or restart the app so it loads
 the new value, and drain the old app before calling the old key revoked.
 These key names are examples, not real secrets.
+
+ENCRYPTING EMAILS:
+Before this, anyone who got my user.db file could read every email. Now the
+database only has encrypted emails, and the key is in doppler, not in the
+database.
+
+Every user has two email columns:
+- `email_encrypted` is the locked email. The app can open it with
+  EMAIL_ENC_KEY
+- `email_lookup` is a hash of the email. It can't be turned back into the email
+
+I need both because encrypting the same email twice gives a different result
+each time, so the database can't see duplicates. The hash is always the same
+for the same email, so I made that column unique. If I create the same email
+twice I get a 409, even if I write it as Alice@Gmail.com.
+
+EMAIL_PEPPER is a secret that goes into the hash. Without it, someone with my
+database could hash a list of emails and check which ones match.
+
+All of this is in `backend/api/crypto.py`, so the encryption is in one place.
+
+rotating EMAIL_ENC_KEY:
+the idea:
+Rotating means I replace the key with a new one, for example because the old
+one leaked. With my api key I can just add the new one and delete the old one,
+because nothing saved depends on it. Here every saved email is locked with the
+old key. If I delete that key too early, I can't read those emails anymore. So
+there is one more step in the middle: lock every email again with the new key.
+
+how two keys work together:
+EMAIL_ENC_KEY can hold two keys: NEW_KEY,OLD_KEY. The first key locks, and all
+of them can open. So while I rotate, the app can read every email, and it
+doesn't matter which key it was locked with. Users can keep using the app.
+
+what `backend/api/rotate_emails.py` does:
+1. It stops if there is only one key, because there is nothing to rotate
+2. It takes the users one by one and reads the locked email
+3. It opens the email with the key that works and locks it with the new key
+4. It saves it, but only if the email is still the one it read
+5. At the end it checks that the new key alone opens every email, and tells me
+   if it is safe to remove the old key
+
+`email_lookup` doesn't change, because it uses EMAIL_PEPPER and not this key.
+
+what if a user changes their email at the same moment:
+Without step 4, the script could read Alice's old email, Alice could save a new
+one, and then the script would put the old one back. Her change would be lost
+and nobody would see an error. This is called a race condition.
+
+The check and the save are one single database command, so nothing can happen
+between them:
+
+UPDATE users SET email_encrypted = new_token
+WHERE id = 1 AND email_encrypted = old_token
+
+If Alice was first, this changes 0 rows and her new email stays. The app
+already locked it with the new key, because I restarted it with both keys
+before running the script.
+
+the steps:
+1. I stop the api and make a backup of user.db
+2. I make a new key and put it first in doppler: NEW_KEY,OLD_KEY
+3. I start the api again, so new emails already use the new key
+4. I run `doppler run -- python backend/api/rotate_emails.py`
+5. If it says it is safe, I leave only NEW_KEY in doppler
+6. I restart the api and check that I can still see a user's email
+
+The backup still needs the old key, so I keep that key somewhere safe until I
+delete the backup. If I lose the key, I can't read the emails anymore.
+
+with millions of users:
+The idea is the same, but the script would work in small batches, remember
+where it stopped, and run in the background for hours. Big companies also use a
+KMS, a service that keeps a master key and never gives it out. For my app
+doppler is enough.
+
+I can't rotate EMAIL_PEPPER like this. If I change it, I have to make every
+hash again.
+
 
 payment webhook:
 The app reads WEBHOOK_SECRET from Doppler and checks POST

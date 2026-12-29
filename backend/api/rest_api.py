@@ -7,17 +7,23 @@ from sqlalchemy.exc import IntegrityError
 from flask import Flask, request, jsonify, Blueprint
 from flask_cors import CORS
 from flask_sqlalchemy import SQLAlchemy
+from werkzeug.middleware.proxy_fix import ProxyFix
 from database import db, User, users, visitors, Visits, WebhookEvent
 from config import Config
 import requests
 from auth import require_api_key
+from crypto import email_lookup, encrypt_email
 
-# i moved these folders, so flask needs the old database location
+# flask needs to know where the database folder is
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 app = Flask(
     __name__,
-    instance_path=str(PROJECT_ROOT / "instance"),
+    instance_path=str(PROJECT_ROOT / "backend" / "instance"),
 )
+
+# nginx is the 1 proxy in front of flask, so trust only the ip and the
+# http/https that nginx adds. without this every visitor looks like 127.0.0.1
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 
 
 # all api routes share this versioned prefix
@@ -26,7 +32,7 @@ bp = Blueprint("api", __name__, url_prefix="/api/v1")
 # connect flask to sqlite and bind db to THIS app
 app.config.from_object(Config)
 
-# only my webpage is allowed to read the api from a browser
+# only the addresses of my webpage are allowed to read the api from a browser
 CORS(app, resources={r"/api/*": {"origins": app.config["FRONTEND_ORIGIN"]}})
 
 db.init_app(app)
@@ -87,6 +93,22 @@ def payment_webhook():
     return jsonify({"ok": True}), 200
 
 
+def valid_email(email):
+    return isinstance(email, str) and "@" in email
+
+
+# saves the user, returns False if another user already has this email
+def save_user():
+    try:
+        db.session.commit()
+    except IntegrityError as error:
+        db.session.rollback()
+        if "email_lookup" in str(error.orig):
+            return False
+        raise
+    return True
+
+
 #anything inside <> will be abel to retrieved and put isndie a method 
 # as input
 
@@ -113,10 +135,13 @@ def edit_and_see_users(user_id):
                 user.name =  data["name"]
 
             if "email" in data:
-                user.email = data["email"]
+                if not valid_email(data["email"]):
+                    return jsonify({"error": "A valid email is required"}), 400
+                user.email_encrypted = encrypt_email(data["email"])
+                user.email_lookup = email_lookup(data["email"])
 
-            db.session.commit()
-
+            if not save_user():
+                return jsonify({"error": "email already exists"}), 409
 
             return jsonify(user.to_dict()), 200
 
@@ -155,6 +180,12 @@ def visits():
 
     return jsonify(visit_count.to_dict()), 200
 
+
+
+# shows which ip flask thinks the visitor has
+@bp.route("/whoami", methods=["GET"])
+def whoami():
+    return jsonify({"remote_addr": request.remote_addr}), 200
 
 
 # get public repos with a specified username
@@ -240,23 +271,32 @@ def usersbyname():
 
 
 #POST
-@bp.route("/create-user", methods=["POST"])
+@bp.route("/users", methods=["POST"])
 def add_user():
     data = request.get_json()
+    if not isinstance(data, dict):
+        return jsonify({"error": "Send a JSON object with a name and an email"}), 400
 
-    if not data or not data.get("name"):
-        return "You didnt give a name to the user", 400
+    name = data.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return jsonify({"error": "You didnt give a name to the user"}), 400
 
-    #add thsoe details to the databse
+    email = data.get("email")
+    if not valid_email(email):
+        return jsonify({"error": "A valid email is required"}), 400
+
+    # the database only gets the encrypted email and its lookup hash
     user = User(
-        name=data["name"],
-        email=data["email"]
+        name=name.strip(),
+        email_encrypted=encrypt_email(email),
+        email_lookup=email_lookup(email),
     )
-
     db.session.add(user)
-    db.session.commit()
+    if not save_user():
+        return jsonify({"error": "email already exists"}), 409
 
-    return jsonify(data), 201
+    return jsonify(user.to_dict()), 201
+
 
 app.register_blueprint(bp)
 
