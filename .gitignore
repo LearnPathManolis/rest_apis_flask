@@ -7,4 +7,7 @@ __pycache__/
 /resources/lessons/
 transcribe.py
 .claude/
-
+*.pem
+!/backend/keys/sender_public.pem
+/certs/
+/backups/

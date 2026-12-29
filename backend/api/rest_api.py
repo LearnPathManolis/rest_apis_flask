@@ -1,10 +1,11 @@
+import base64
 import hashlib
 import hmac
 import json
 import re
 import time
 from pathlib import Path
-from cryptography.exceptions import InvalidTag
+from cryptography.exceptions import InvalidSignature, InvalidTag
 from sqlalchemy.exc import IntegrityError
 from flask import Flask, request, jsonify, Blueprint
 from flask_cors import CORS
@@ -43,30 +44,17 @@ with app.app_context():
     db.create_all()
 
 
-@bp.post("/webhooks/payments")
-def payment_webhook():
-    body = request.get_data()
-    timestamp_header = request.headers.get("X-Timestamp", "")
-    signature = request.headers.get("X-Signature", "")
-
+# only accept a webhook that was sent in the last 5 minutes
+def fresh_timestamp(value):
     try:
-        timestamp = int(timestamp_header)
+        timestamp = int(value)
     except ValueError:
-        return jsonify({"error": "Invalid timestamp or signature"}), 401
+        return False
+    return abs(int(time.time()) - timestamp) <= 300
 
-    if abs(int(time.time()) - timestamp) > 300:
-        return jsonify({"error": "Invalid timestamp or signature"}), 401
 
-    signed_body = f"{timestamp_header}.".encode("utf-8") + body
-    expected_signature = hmac.new(
-        app.config["WEBHOOK_SECRET"].encode(),
-        signed_body,
-        hashlib.sha256,
-    ).hexdigest()
-
-    if not signature or not hmac.compare_digest(signature, expected_signature):
-        return jsonify({"error": "Invalid timestamp or signature"}), 401
-
+# both webhook routes use this, after they check the signature
+def save_event(body):
     try:
         event = json.loads(body)
     except (json.JSONDecodeError, UnicodeDecodeError):
@@ -93,6 +81,46 @@ def payment_webhook():
 
     print(event)
     return jsonify({"ok": True}), 200
+
+
+@bp.post("/webhooks/payments")
+def payment_webhook():
+    body = request.get_data()
+    timestamp_header = request.headers.get("X-Timestamp", "")
+    signature = request.headers.get("X-Signature", "")
+
+    if not fresh_timestamp(timestamp_header):
+        return jsonify({"error": "Invalid timestamp or signature"}), 401
+
+    signed_body = f"{timestamp_header}.".encode("utf-8") + body
+    expected_signature = hmac.new(
+        app.config["WEBHOOK_SECRET"].encode(),
+        signed_body,
+        hashlib.sha256,
+    ).hexdigest()
+
+    if not signature or not hmac.compare_digest(signature, expected_signature):
+        return jsonify({"error": "Invalid timestamp or signature"}), 401
+
+    return save_event(body)
+
+
+# v2: the sender signs with a private key, and my app has only the public key.
+# so my app can check a message but can't make a fake one
+@bp.post("/webhooks/payments-v2")
+def payment_webhook_v2():
+    body = request.get_data()
+    timestamp = request.headers.get("X-Timestamp", "")
+    if not fresh_timestamp(timestamp):
+        return jsonify({"error": "Invalid timestamp or signature"}), 401
+
+    try:
+        signature = base64.b64decode(request.headers.get("X-Signature", ""), validate=True)
+        app.config["WEBHOOK_PUBLIC_KEY"].verify(signature, f"{timestamp}.".encode() + body)
+    except (ValueError, InvalidSignature):   # not base64, or a wrong signature
+        return jsonify({"error": "Invalid timestamp or signature"}), 401
+
+    return save_event(body)
 
 
 def valid_email(email):

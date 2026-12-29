@@ -53,9 +53,44 @@ Done when all your Postman requests still work and the data survives a server re
 Security evaluation:
 You’ve got the basic idea right: the frontend sends requests, and Flask does the work on the server. People generally can’t read your Python source just by calling your API—they see the responses you send back.
 
-But anyone who can reach your server can try calling its routes directly, not just through your buttons. In backend/api/rest_api.py, only `/users/<user_id>` checks the api key. The other routes are still open, so anyone who can reach my server can call them. Hiding those buttons in the frontend wouldn’t prevent that.
+But anyone who can reach your server can try calling its routes directly, not just through your buttons. In backend/api/rest_api.py, only `/users/<user_id>` and the github token routes under it check the api key, and the webhooks check a signature. The other routes are still open, so anyone who can reach my server can call them. Hiding those buttons in the frontend wouldn’t prevent that.
 
 For a learning project running locally, that’s okay. Before putting it online, add authentication and check permissions on the backend, and don’t run Flask with debug=True in production. The .gitignore entry for *.db helps keep the database out of Git; it doesn’t control who can use your API.
+
+vulnerabilities I fixed:
+
+| the problem                    | what a hacker could do                  | what stops it now                             |
+|--------------------------------|-----------------------------------------|-----------------------------------------------|
+| secrets in git                 | use my keys                             | doppler, .gitignore and gitleaks              |
+| emails in plain text           | read them from a stolen database        | fernet, the key is in doppler                 |
+| github tokens in plain text    | use the github account of my users      | AES-GCM, the key is in doppler                |
+| a token moved to another user  | use the token of someone else           | the label user:<id>:github                    |
+| fake or changed webhook        | send a payment that never happened      | the signature                                 |
+| the same webhook sent again    | make one payment count twice            | the time and the event id                     |
+| webhook secret stolen from me  | make fake payments                      | v2, my app has only the public key            |
+| reading my traffic             | see my api key on the same wifi         | https                                         |
+| a fake server                  | pretend to be my website                | the certificate                               |
+| pushing me back to http        | read my traffic again                   | HSTS, after the first visit                   |
+| faking the ip                  | hide who they are                       | ProxyFix, and flask listens only on 127.0.0.1 |
+| other websites reading my api  | read the answers in a visitor's browser | CORS, only my own addresses                   |
+| a stolen backup                | read my whole database                  | fernet, with its own key                      |
+
+vulnerabilities I still have (fix before I go online):
+
+| the problem                      | what a hacker could do                      | how I fix it                      |
+|----------------------------------|---------------------------------------------|-----------------------------------|
+| `GET /users` is open             | see the names of all users                  | ask for the api key               |
+| `POST /users` is open            | fill my database with fake users            | ask for the api key               |
+| the github issues route is open  | make issues in my repos with my token       | ask for the api key               |
+| one api key for everything       | with the key, see and change every user     | a login, each user sees only theirs |
+| debug=True                       | run code on my server from the error page   | turn it off and use a real server |
+| no limit on requests             | guess keys or make my app slow              | rate limit in nginx               |
+| `/whoami` is open                | learn how my server is set up               | remove it                         |
+| the old webhook still works      | fake payments if they steal WEBHOOK_SECRET  | turn it off, keep only v2         |
+| backups only on my laptop        | delete them with ransomware, all copies gone | keep a locked copy somewhere else |
+
+More details are in the part of each topic, under "what it secures" and "what it
+doesn't secure".
 
 bff (backend for frontend):
 A bff is a backend made for one frontend. It can gather data from other
@@ -71,6 +106,9 @@ second shows several frontends with separate bffs.
 
 ![One frontend using a BFF](./resources/images/BFF.png)
 ![Several frontends with separate BFFs](./resources/images/multiple_BFF.png)
+
+how everything fits together is in [architecture.md](./resources/architecture.md). It also has a
+framework I can use for a new website.
 
 project structure:
 I made these folders because the webpage, flask app, lessons and images were
@@ -95,7 +133,7 @@ doppler run -- python backend/api/rest_api.py
 cd "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\nginxinc.nginx*\nginx-*"
 start nginx
 
-Then I open http://myapi.test:8080. How nginx works is explained in NGINX.
+Then I open https://myapi.test:8443. How nginx works is explained in NGINX.
 
 connecting the webpage to the api:
 I split the webpage into three files in `frontend/`:
@@ -114,7 +152,7 @@ postman because postman is not a browser.
 I fixed it with flask-cors in `backend/api/rest_api.py`. It allows only the
 addresses in FRONTEND_ORIGIN, which I keep in doppler because they will be
 different when the site is online. Locally I have two, separated by a comma:
-http://localhost:5500,http://myapi.test:8080
+http://localhost:5500,https://myapi.test:8443
 
 Now the webpage and the api have the same origin, so the browser has nothing
 to block. I keep flask-cors only in case I run the webpage on its own port
@@ -128,8 +166,9 @@ and decides where it goes. This is called a reverse proxy.
 
 1. I installed nginx on my computer
 2. I added myapi.test to my hosts file, so I have my own local address
-3. In nginx.conf I told nginx to listen on port 8080, show the files in
-   `frontend/`, and send everything that starts with /api/ to flask
+3. In nginx.conf I told nginx to show the files in `frontend/` and send
+   everything that starts with /api/ to flask. First it was http on port 8080, now
+   it is https on port 8443 (explained in HTTPS ON MY COMPUTER)
 4. I changed `API_URL` in `config.js` to `/api/v1`, so the page calls the api
    through nginx
 5. I added ProxyFix in `backend/api/rest_api.py`, so flask sees the real ip of
@@ -171,10 +210,27 @@ C:\Windows\System32\drivers\etc\hosts
 
 127.0.0.1  myapi.test
 
-# 4. open conf\nginx.conf and replace the server { ... } block with mine
+# 4. make the certificate first, nginx doesn't start without it. I run this from
+# the python_rest_api folder
+python crypto-lab/make_cert.py
+
+# 5. open conf\nginx.conf and replace the server { ... } block with mine
+# http: only sends everyone to https
 server {
     listen 8080;
     server_name myapi.test;
+    return 301 https://$host:8443$request_uri;
+}
+
+server {
+    listen 8443 ssl;
+    server_name myapi.test;
+
+    ssl_certificate     C:/Users/manol/Desktop/LearnPath/python_rest_api/certs/cert.pem;
+    ssl_certificate_key C:/Users/manol/Desktop/LearnPath/python_rest_api/certs/key.pem;
+
+    # use only https for the next 5 minutes
+    add_header Strict-Transport-Security "max-age=300" always;
 
     # the webpage
     location / {
@@ -192,7 +248,7 @@ server {
     }
 }
 
-# 5. check that the file has no mistakes, then start nginx
+# 6. check that the file has no mistakes, then start nginx
 nginx -t
 start nginx
 
@@ -200,7 +256,11 @@ start nginx
 nginx -s quit
 
 what the lines mean:
-- `listen 8080` is the port nginx uses
+- `listen` is the port nginx uses, and `ssl` means https
+- `return 301` sends the browser to another address, here from http to https
+- `ssl_certificate` and `ssl_certificate_key` are my certificate and its private
+  key
+- `Strict-Transport-Security` tells the browser to use only https for 300 seconds
 - `server_name` is the address I open in the browser
 - `root` is the folder with my webpage
 - `proxy_pass` is where flask is running
@@ -210,13 +270,14 @@ how it works:
 Nginx is the only door to my app. The browser talks to nginx, and nginx decides
 where each request goes:
 
-browser -> nginx (port 8080) -> /        the files in frontend/
+browser -> nginx (port 8443) -> /        the files in frontend/
                              -> /api/... flask on 127.0.0.1:5000
 
 why I use it:
 - the webpage and the api have the same address, so I get no CORS errors
 - other devices can't reach flask directly, they have to go through nginx
-- later it can also do https and limit how many requests someone sends
+- it does the https part, so flask doesn't have to
+- later it can also limit how many requests someone sends
 
 `API_URL` in `config.js` is only `/api/v1`, without a domain. The browser adds
 the address of the page by itself, so it also works when I have a real domain.
@@ -252,8 +313,192 @@ with host="0.0.0.0".
 
 To check it, I open `/api/v1/whoami`. With myapi.test on my own computer it
 shows 127.0.0.1, which is correct because the visitor is my computer. With my
-wifi address, http://MY_WIFI_IP:8080/api/v1/whoami, it shows the real ip. I
+wifi address, https://MY_WIFI_IP:8443/api/v1/whoami, it shows the real ip. I
 should remove this route before I go online.
+
+HOW HTTPS WORKS:
+the short version:
+1. the server proves who it is, with a certificate and a signature
+2. the browser and the server make the same secret, without ever sending it
+3. they use that secret to lock everything they send
+
+There are three kinds of keys, and this is what confused me:
+
+| key                    | who makes it          | what it is for              | how long it lives |
+|------------------------|-----------------------|-----------------------------|-------------------|
+| the server's key pair  | the server, once      | to prove who the server is  | months            |
+| temporary key pairs    | both, every time      | to make the same secret     | one handshake     |
+| session keys           | both, from the secret | to lock the real data (AES) | one connection    |
+
+how the server gets its private key:
+Nobody sends it. The server makes both keys itself. With certbot it goes like
+this:
+1. certbot makes a private and a public key on my server
+2. the private key stays there (privkey.pem) and only nginx reads it
+3. certbot sends my domain and the public key to Let's Encrypt
+4. Let's Encrypt checks that the domain is mine and signs a certificate
+   (fullchain.pem). It says "this public key belongs to this domain"
+
+My browser already has a list of companies it trusts for this, so it can check
+who signed the certificate.
+
+the handshake:
+
+BROWSER                                              SERVER (nginx)
+makes a temporary key pair
+        ---- its temporary public key ------------->
+                                                     makes a temporary key pair
+        <--- its temporary public key --------------
+        <--- certificate ---------------------------  "this is my public key"
+        <--- signature -----------------------------  made with privkey.pem
+checks the certificate and the signature
+
+its private + server's public                        its private + browser's public
+        = THE SAME SECRET                                    = THE SAME SECRET
+
+        <=== everything is locked with AES now ====>
+
+- sent: the two temporary public keys, the certificate and the signature
+- never sent: the private keys, the secret and the session keys
+
+how both get the same secret (ECDHE):
+It is like mixing paint. We both start with the same yellow, and everyone can
+see it.
+1. I mix in my secret red and send the result
+2. the server mixes in its secret blue and sends the result
+3. I add my red to what I got, and the server adds its blue to what it got
+4. we both have yellow + red + blue, the same color
+
+Someone who listens sees only the two mixes. They can't un-mix them, so they
+can't make the last color.
+
+why the signature is needed:
+Someone in the middle could send me their own temporary key and pretend to be the
+server. But they don't have privkey.pem, so they can't make the right signature,
+and my browser stops. It is the same idea as my signed webhook.
+
+why the temporary keys are thrown away:
+If someone records my traffic today and steals privkey.pem next year, they still
+can't open it, because the temporary keys are gone. This is called forward
+secrecy.
+
+old diagrams:
+Many diagrams show the browser locking a secret with the server's public key and
+sending it. That is the old way (RSA). In TLS 1.3 the secret is never sent, and
+the private key of the server only signs.
+
+what happens when I watch a video on youtube:
+1. DNS: my browser asks for the ip of youtube.com and gets a google server
+2. connection: it connects to port 443. TCP is SYN, SYN-ACK, ACK. Google often
+   uses QUIC, which does this and TLS together
+3. TLS: the handshake from above, and now everything is locked
+4. reverse proxy: google's front server opens the request and sends it to the
+   right service inside
+5. backend: it finds the videos and sends back the titles and pictures
+6. play: the player gets a list of small pieces of the video and takes them from
+   a server near me (a CDN). If my internet is slow, it takes lower quality
+
+how it looks with my app, when I put it online:
+
+browser --https--> nginx (443, has privkey.pem) --http--> flask (127.0.0.1:5000)
+
+- DNS will point my domain to my server
+- nginx does the TLS part and sends the request to flask
+- flask never needs the private key
+On my computer I already have this on port 8443, with my own certificate.
+
+to remember:
+- certificate = who the server is
+- signature = proof that it really has the private key
+- temporary keys = how we get the same secret
+- AES = what locks the data
+
+HTTPS ON MY COMPUTER:
+what I did:
+1. I made a certificate for myapi.test with `crypto-lab/make_cert.py`
+2. Nginx now uses https on port 8443
+3. Port 8080 only sends everyone to https
+4. Nginx tells the browser to use only https with me (HSTS)
+
+why:
+With http everything I send can be read on the way: my api key, emails and
+github tokens. https locks it, and the certificate shows who the server is.
+
+a certificate is like a passport:
+- the name: myapi.test
+- the photo: the public key
+- valid until: a date
+- the stamp: the signature of a CA, a company that browsers trust
+
+three ways to get one:
+- self-signed: I stamp my own passport. It still encrypts, but the browser warns
+  me because nobody else says it's me. Good for learning, never for users
+- mkcert: it makes a small CA that only my computer trusts, so I get no warning.
+  Good for development
+- Let's Encrypt: a real CA that every browser trusts. For a real website
+
+how to run it:
+# 1. make the certificate. it goes in certs/ and git ignores that folder.
+# it works for 30 days, then I run this again
+python crypto-lab/make_cert.py
+
+# 2. put the server blocks from NGINX in nginx.conf, then in the nginx folder:
+nginx -t
+nginx -s reload
+
+# 3. open it. with my own certificate the browser shows a warning
+https://myapi.test:8443
+
+# 4. test it. the first one fails because nobody trusts my certificate. -k skips
+# that check, and I use it only on my own computer
+curl.exe -v https://myapi.test:8443/api/v1/users
+curl.exe -vk https://myapi.test:8443/api/v1/users
+
+# 5. see who made the certificate. the subject and the issuer are the same
+python net-lab/cert_info.py myapi.test 8443 certs/cert.pem
+
+how to get rid of the warning (mkcert):
+winget install FiloSottile.mkcert
+# open a new terminal and go to python_rest_api. windows asks me to confirm
+mkcert -install
+mkcert -cert-file certs/cert.pem -key-file certs/key.pem myapi.test localhost
+# then nginx -s reload in the nginx folder
+
+If curl.exe says it can't check if the certificate was cancelled, I add
+--ssl-no-revoke. To remove the CA from my computer: mkcert -uninstall
+
+what it secures:
+- someone listens on the wifi: they see only locked data
+- someone changes the data on the way: the connection stops
+- someone pretends to be my server: they don't have a trusted certificate, so the
+  browser warns. This helps only if I don't click through the warning
+- someone tries to keep me on http: after the first visit the browser uses only
+  https by itself, because of HSTS
+- my private key in git: certs/ and *.pem are in .gitignore
+
+what it doesn't secure:
+- the very first visit, because the browser doesn't know HSTS yet
+- if I use -k or click through warnings, I don't check who the server is
+- whoever has the key of the mkcert CA can fake any website for my computer
+- key.pem has no password, so anyone who can read my files can copy it. That is
+  normal for nginx, on a real server only root can read it
+- nginx to flask is still http. That's okay, it stays inside my computer
+- holes in my app. https protects the road, not the house
+
+What I still have to fix in my app is in the table in Security evaluation.
+
+two things that can confuse me:
+- HSTS works for the name myapi.test on every port. If I open
+  http://myapi.test:8080 less than 5 minutes after https, the browser tries https
+  on 8080 and shows an error. I just open https://myapi.test:8443. Real sites use
+  ports 80 and 443, so they don't have this
+- with my wifi address I get a warning even with mkcert, because the certificate
+  is only for myapi.test and localhost
+
+what I learned:
+- encrypted doesn't mean trusted. Self-signed is encrypted, but nobody says who it is
+- the browser trusts a certificate because it trusts the CA that signed it
+- why HSTS starts with a short time: a mistake with a long one locks people out
 
 WEBSOCKETS (only theory for now):
 With normal http the browser asks, the server answers, and it's done. The server
@@ -710,7 +955,8 @@ the key is secret. If I lose it, I can't open anything.
 
 the crypto-lab folder:
 `crypto-lab/` has small practice scripts about encryption. My app doesn't use
-them. The keys inside are fake, my real keys are in doppler.
+them. The keys inside are fake, my real keys are in doppler. Only `make_keys.py`
+is different, it makes the keys for my signed webhook.
 
 `compare.py` takes one fake secret and shows it in four ways:
 - base64: anyone can turn it back, no key needed. It hides nothing
@@ -924,6 +1170,152 @@ to send an hour-old timestamp and see it rejected. To send the same event id
 twice, run `doppler run -- python backend/api/send_webhook.py --event-id evt_replay_drill`
 twice; the second response should say it was a duplicate.
 
+SIGNED WEBHOOK (payments-v2):
+what I made:
+- `crypto-lab/make_keys.py` makes a private key and a public key
+- `backend/api/send_webhook_signed.py` plays the payment company. It signs an
+  event with the private key and sends it
+- `POST /api/v1/webhooks/payments-v2` checks the signature with the public key
+
+why:
+In the first webhook the sender and my app have the same secret. So anyone who
+steals it from my app can also make fake payments. Now my app has only the
+public key, and it can check messages but not make them.
+
+the idea:
+It is like a signature on paper. Only I can write mine, but anyone who knows it
+can check it.
+- private key: only the sender has it, and it makes the signature
+- public key: anyone can have it, and it only checks the signature
+
+The signature is 64 bytes, made from the private key and the exact message. If
+one byte changes, it is wrong. Ed25519 is the name of the method.
+
+Signing doesn't hide the message, everyone can still read it. It only shows who
+sent it and that nobody changed it. HTTPS hides it on the way.
+
+how it works:
+1. the sender signs "time.message" with the private key
+2. it sends the message, X-Timestamp and X-Signature (in base64)
+3. my app checks that the time is less than 5 minutes away
+4. it checks the signature with the public key. If it is wrong, 401
+5. it checks the event id. If I already have it, I answer "duplicate"
+
+I still need the time and the id, because someone can copy a real message and
+send it again. The signature would still be right.
+
+where the keys are:
+- `backend/keys/sender_private.pem` is secret. It is in .gitignore, so I never
+  use `git add -f` on it. In real life it is on the sender's server
+- `backend/keys/sender_public.pem` isn't secret, so it goes to git
+- I don't need anything new in doppler. If I want another public key, I set
+  WEBHOOK_PUBLIC_KEY_PATH
+
+# make the keys, only once. the app doesn't start without the public key
+python crypto-lab/make_keys.py
+
+# start the app, then test it in a second terminal (no doppler needed there)
+python backend/api/send_webhook_signed.py                       # 200
+python backend/api/send_webhook_signed.py --tamper              # 401
+python backend/api/send_webhook_signed.py --wrong-key           # 401
+python backend/api/send_webhook_signed.py --age-seconds 3600    # 401
+python backend/api/send_webhook_signed.py --event-id evt_drill  # 200
+python backend/api/send_webhook_signed.py --event-id evt_drill  # duplicate
+
+what it secures:
+- someone changes the message or the time: 401
+- someone signs with another key: 401
+- someone sends an old message again: 401, or "duplicate" if it is still fresh
+- someone steals the key from my app: it is only the public one, so they can't
+  sign anything with it
+
+what it doesn't secure:
+- if someone steals the private key of the sender, they can sign anything. Then
+  the sender needs new keys
+- if someone controls my app, they can change my database or the public key
+- the old webhook still works, so WEBHOOK_SECRET still matters. A real app would
+  turn it off when everyone uses v2
+
+what I learned:
+- HMAC is one shared secret, a signature has two different keys
+- HMAC is good between two sides, signatures are better when many have to check
+- a public key isn't a secret, a private key never leaves its owner
+- signing and encrypting are not the same thing
+My answer about a hacked receiver is in `crypto-lab/notes.md`.
+
+
+BACKUPS:
+what I made:
+- `backend/scripts/backup_db.py` copies user.db, locks the copy and saves it in
+  `backups/`. The name has the date and time in it
+- `backend/scripts/restore_db.py` opens a backup, checks it and shows how many
+  users are inside
+
+why:
+If user.db breaks or I delete it, all my users are gone. But a backup has
+everything inside, so if I don't lock it, stealing the backup is the same as
+stealing the database. It is like a photocopy of all my papers: I put it in a
+safe, and I keep the key somewhere else.
+
+how it works:
+1. sqlite makes the copy with its own backup function. If I just copy the file
+   while the app is saving something, the copy can be broken
+2. the copy stays in memory, so an unlocked copy is never on the disk
+3. fernet locks it with BACKUP_ENC_KEY. This is a new key, only for backups
+4. the restore writes only `backend/instance/restore_test.db`, never user.db
+
+Both scripts need only BACKUP_ENC_KEY. So they also work when the app is broken,
+and that is when I need them.
+
+# make the key. I save it in doppler as BACKUP_ENC_KEY and in my password manager
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+
+# make a backup, then test it
+doppler run -- python backend/scripts/backup_db.py
+doppler run -- python backend/scripts/restore_db.py
+
+# try a wrong key. it has to fail
+$env:BACKUP_ENC_KEY = python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+python backend/scripts/restore_db.py
+Remove-Item Env:BACKUP_ENC_KEY
+
+# delete the test copy when I am done
+Remove-Item backend/instance/restore_test.db
+
+if I really lose user.db:
+1. stop the app
+2. run restore_db.py and check the number of users
+3. copy restore_test.db to user.db
+4. start the app and check that it works
+
+the 3-2-1 rule:
+3 copies, on 2 kinds of storage, and 1 in another place. The script makes only
+one copy, on the same disk. I copy the .db.enc file to a usb stick or the cloud
+myself. It is locked, so that is okay, but I never put the key next to it.
+
+what it secures:
+- someone steals a backup: they can't read it, the key isn't inside
+- someone changes a backup: it doesn't open
+- I restore by mistake: my real database stays the same
+
+what it doesn't secure:
+- if I lose BACKUP_ENC_KEY, nobody can open the backups, not even me
+- the emails and github tokens inside are locked with the keys from that day. If
+  I rotate a key, I keep the old one as long as I keep the old backups
+- if my laptop breaks and I have no copy somewhere else, the backups are gone too
+- I have to run it myself, so I can forget it
+- old copies that aren't locked. I have to delete them, or all this is useless
+
+how startups do it:
+They use a managed database that makes the backups itself and can go back to
+almost any minute. The backups are in another account, so someone who hacks the
+app can't delete them. And they practise the restore.
+
+what I learned:
+- a backup I never tested isn't a backup
+- the key and the backup are never in the same place
+- RPO is how much data I can lose, RTO is how long until it works again. My
+  answers are in `crypto-lab/notes.md`
 
 POSTMAN TESTS:
 I keep my postman requests in the repo so the tests stay together with the

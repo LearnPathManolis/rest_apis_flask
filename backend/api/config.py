@@ -1,6 +1,12 @@
 import base64
 import os
+from pathlib import Path
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.serialization import load_pem_public_key
+
+SENDER_PUBLIC_KEY = Path(__file__).resolve().parents[1] / "keys" / "sender_public.pem"
 
 
 # EMAIL_ENC_KEY can hold more than one key: NEW_KEY,OLD_KEY
@@ -35,6 +41,21 @@ def load_token_key():
     return key
 
 
+# the public key of the webhook sender. it isn't secret, it can only check
+# signatures and not make them
+def load_webhook_public_key():
+    path = os.environ.get("WEBHOOK_PUBLIC_KEY_PATH", "").strip() or SENDER_PUBLIC_KEY
+    try:
+        key = load_pem_public_key(Path(path).read_bytes())
+    except OSError:
+        raise RuntimeError("no webhook public key, run crypto-lab/make_keys.py first") from None
+    except (ValueError, UnsupportedAlgorithm):
+        raise RuntimeError("the webhook public key is not a valid public key") from None
+    if not isinstance(key, Ed25519PublicKey):
+        raise RuntimeError("the webhook public key must be an Ed25519 key")
+    return key
+
+
 class Config:
     SQLALCHEMY_DATABASE_URI = os.environ["DATABASE_URL_USER"]
     FLASK_DEBUG = os.environ["FLASK_DEBUG"]
@@ -46,6 +67,7 @@ class Config:
     EMAIL_ENC_KEY = load_email_keys()
     EMAIL_PEPPER = os.environ.get("EMAIL_PEPPER", "").strip()
     TOKEN_ENC_KEY = load_token_key()
+    WEBHOOK_PUBLIC_KEY = load_webhook_public_key()
 
     if not SECRET_KEY:
         raise RuntimeError("SECRET_KEY is not set")
