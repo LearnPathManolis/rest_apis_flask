@@ -1,6 +1,8 @@
 import hashlib
 import hmac
+import os
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from flask import current_app
 
 
@@ -43,3 +45,20 @@ def uses_new_key(token: bytes) -> bool:
     except InvalidToken:
         return False
     return True
+
+
+# the github tokens of the users are locked with AES-GCM
+def _aes() -> AESGCM:
+    return AESGCM(current_app.config["TOKEN_ENC_KEY"])     # 32 raw bytes
+
+
+# aad is a label like "user:7:github". it isn't secret, but the token opens
+# only with the same label, so it can't be moved to another user.
+# the result is nonce (12 bytes) + ciphertext + tag, in one blob
+def encrypt_token(token: str, aad: str) -> bytes:
+    nonce = os.urandom(12)     # new every time, never use one twice
+    return nonce + _aes().encrypt(nonce, token.encode(), aad.encode())
+
+
+def decrypt_token(blob: bytes, aad: str) -> str:
+    return _aes().decrypt(blob[:12], blob[12:], aad.encode()).decode()

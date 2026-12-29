@@ -1,3 +1,4 @@
+import base64
 import os
 from cryptography.fernet import Fernet
 
@@ -18,6 +19,22 @@ def load_email_keys():
     return keys
 
 
+# TOKEN_ENC_KEY is 32 random bytes, saved as base64 text
+def load_token_key():
+    value = os.environ.get("TOKEN_ENC_KEY", "").strip()
+    if not value:
+        raise RuntimeError("TOKEN_ENC_KEY is not set")
+
+    try:
+        key = base64.b64decode(value, validate=True)
+    except ValueError:
+        # do not show the key in the error
+        raise RuntimeError("TOKEN_ENC_KEY is not valid base64") from None
+    if len(key) != 32:
+        raise RuntimeError("TOKEN_ENC_KEY must be 32 bytes")
+    return key
+
+
 class Config:
     SQLALCHEMY_DATABASE_URI = os.environ["DATABASE_URL_USER"]
     FLASK_DEBUG = os.environ["FLASK_DEBUG"]
@@ -28,6 +45,7 @@ class Config:
     FRONTEND_ORIGIN = [o.strip() for o in os.environ["FRONTEND_ORIGIN"].split(",") if o.strip()]
     EMAIL_ENC_KEY = load_email_keys()
     EMAIL_PEPPER = os.environ.get("EMAIL_PEPPER", "").strip()
+    TOKEN_ENC_KEY = load_token_key()
 
     if not SECRET_KEY:
         raise RuntimeError("SECRET_KEY is not set")

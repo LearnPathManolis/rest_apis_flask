@@ -1,18 +1,20 @@
 import hashlib
 import hmac
 import json
+import re
 import time
 from pathlib import Path
+from cryptography.exceptions import InvalidTag
 from sqlalchemy.exc import IntegrityError
 from flask import Flask, request, jsonify, Blueprint
 from flask_cors import CORS
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.middleware.proxy_fix import ProxyFix
-from database import db, User, users, visitors, Visits, WebhookEvent
+from database import db, User, UserIntegration, users, visitors, Visits, WebhookEvent
 from config import Config
 import requests
 from auth import require_api_key
-from crypto import email_lookup, encrypt_email
+from crypto import decrypt_token, email_lookup, encrypt_email, encrypt_token
 
 # flask needs to know where the database folder is
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -151,6 +153,9 @@ def edit_and_see_users(user_id):
 
     #delete
         elif request.method == "DELETE":
+            # sqlite can give this id to a new user later, and that user must
+            # not get the old token
+            db.session.execute(db.delete(UserIntegration).where(UserIntegration.user_id == uid))
             db.session.delete(user)
             db.session.commit()
             return jsonify({"deleted": uid}), 200
@@ -158,6 +163,96 @@ def edit_and_see_users(user_id):
     else:
         return f"User not found with this id: {user_id}", 404
 
+
+
+# the label for AES-GCM, a locked token opens only for the same user
+def github_label(user_id):
+    return f"user:{user_id}:github"
+
+
+def valid_github_token(token):
+    return isinstance(token, str) and re.fullmatch(r"(ghp_|github_pat_)[A-Za-z0-9_]{16,}", token) is not None
+
+
+def find_github(user_id):
+    return db.session.scalar(
+        db.select(UserIntegration).where(
+            UserIntegration.user_id == user_id,
+            UserIntegration.provider == "github",
+        )
+    )
+
+
+# save a github token for a user, or replace the old one
+@bp.route("/users/<int:user_id>/integrations/github", methods=["PUT"])
+@require_api_key
+def save_github(user_id):
+    if db.session.get(User, user_id) is None:
+        return jsonify({"error": "user not found"}), 404
+
+    data = request.get_json()
+    token = data.get("token") if isinstance(data, dict) else None
+    if not valid_github_token(token):
+        return jsonify({"error": "A valid github token is required"}), 400
+
+    integration = find_github(user_id)
+    if integration is None:
+        integration = UserIntegration(user_id=user_id, provider="github")
+        db.session.add(integration)
+    integration.token_encrypted = encrypt_token(token, github_label(user_id))
+    integration.last4 = token[-4:]
+    db.session.commit()
+
+    return jsonify(integration.to_dict()), 200
+
+
+# shows only the last 4 characters of the token
+@bp.route("/users/<int:user_id>/integrations/github", methods=["GET"])
+@require_api_key
+def show_github(user_id):
+    integration = find_github(user_id)
+    if integration is None:
+        return jsonify({"error": "no github token saved for this user"}), 404
+    return jsonify(integration.to_dict()), 200
+
+
+# the repos of a user, with the token they saved
+@bp.route("/users/<int:user_id>/github/repos", methods=["GET"])
+@require_api_key
+def user_github_repos(user_id):
+    integration = find_github(user_id)
+    if integration is None:
+        return jsonify({"error": "no github token saved for this user"}), 404
+
+    try:
+        token = decrypt_token(integration.token_encrypted, github_label(user_id))
+    except InvalidTag:
+        # never log the token, only whose it is
+        app.logger.error("could not read the github token of user %s", user_id)
+        return jsonify({"error": "could not read stored token"}), 500
+
+    try:
+        response = requests.get(
+            "https://api.github.com/user/repos",
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {token}",
+            },
+            params={"per_page": 100},
+            timeout=10,
+        )
+    except requests.RequestException:
+        return jsonify({"error": "Could not reach GitHub"}), 502
+
+    if response.status_code == 401:
+        return jsonify({"error": "GitHub did not accept the token"}), 502
+    if response.status_code != 200:
+        return jsonify({"error": "GitHub API request failed"}), 502
+
+    return jsonify([
+        {"name": repo["name"], "url": repo["html_url"]}
+        for repo in response.json()
+    ])
 
 
 #here we make an endpitn  that counts the visits

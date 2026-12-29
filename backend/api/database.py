@@ -42,6 +42,23 @@ class Visits(db.Model):
             return {"num_of_visitors": self.num_of_visitors}
 
 
+# the tokens that users save for other apps, for now only github
+class UserIntegration(db.Model):
+    __tablename__ = "user_integrations"
+    # a user can have only one token per provider
+    __table_args__ = (db.UniqueConstraint("user_id", "provider"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    provider = db.Column(db.String, nullable=False)
+    token_encrypted = db.Column(db.LargeBinary, nullable=False)   # nonce + AES-GCM
+    last4 = db.Column(db.String(4), nullable=False)
+
+    # never put the full token in here
+    def to_dict(self):
+        return {"provider": self.provider, "token": f"ghp_…{self.last4}"}
+
+
 # this table remembers webhook ids so the app can spot repeats
 class WebhookEvent(db.Model):
     __tablename__ = "webhook_events"

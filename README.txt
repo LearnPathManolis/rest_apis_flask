@@ -294,7 +294,8 @@ I never write the key in `app.js` or `config.js`, because everyone who opens
 the page can read them. This is okay for practice, but a real website should
 use a login, because I can't give my key to every visitor.
 
-Right now only `/users/<user_id>` checks the api key. Before I put this online
+Right now only `/users/<user_id>` and the github token routes under it check
+the api key. Before I put this online
 I also need to protect `POST /users` and the github issues route, because
 the issues route uses my github token.
 
@@ -682,6 +683,220 @@ doppler is enough.
 
 I can't rotate EMAIL_PEPPER like this. If I change it, I have to make every
 hash again.
+
+
+HOW FERNET WORKS:
+Fernet locks a text with a key, and the same key opens it again. It comes from
+the python package `cryptography`. I use it for the emails, because I need to
+read them later.
+
+what happens when I encrypt:
+1. My key has two halves. One half locks the text, the other half signs it
+2. Fernet makes a random value called the IV. Because of it, the same text looks
+   different every time
+3. It locks the text with AES, using one half of the key and the IV
+4. It puts together the time, the IV and the locked text
+5. It signs all of that with HMAC, using the other half of the key
+6. It turns everything into text with base64. This is the token I save, and it
+   always starts with gAAAAA
+
+what happens when I decrypt:
+1. Fernet checks the signature first. If the key is wrong or someone changed the
+   token, it stops with an InvalidToken error
+2. If it is okay, it takes the IV out of the token and opens the text with AES
+
+The IV and the time are not secret, anyone can read them from the token. Only
+the key is secret. If I lose it, I can't open anything.
+
+the crypto-lab folder:
+`crypto-lab/` has small practice scripts about encryption. My app doesn't use
+them. The keys inside are fake, my real keys are in doppler.
+
+`compare.py` takes one fake secret and shows it in four ways:
+- base64: anyone can turn it back, no key needed. It hides nothing
+- sha256: a hash, I can't turn it back. But someone can guess words and compare
+- hmac: a hash with a key. I can't turn it back, and nobody can guess without
+  the key
+- fernet: I can turn it back, but only with the key
+
+If I run it twice, only fernet changes, because of the random IV and the time.
+That's why I can't use fernet to find duplicate emails, and I use hmac for
+`email_lookup`.
+
+# to run it
+python crypto-lab/compare.py
+
+`open_token.py` takes one locked email from my database and shows the parts
+inside. It only reads the database, and it doesn't need the key:
+- version (1 byte): which fernet format it is
+- time (8 bytes): when the email was locked
+- iv (16 bytes): the random value that makes every token different
+- ciphertext: the locked email
+- hmac (32 bytes): the signature that shows if someone changed the token
+
+So base64 is only the wrapping. Without my key someone can see when the email
+was locked and roughly how long it is, but they can't read it.
+
+The full name of what fernet does is AES-128-CBC + HMAC-SHA256. AES locks the
+text and HMAC signs it. AES-CBC alone doesn't notice if someone changed the
+token, so I need both, and fernet does both for me.
+
+# to run it
+python crypto-lab/open_token.py
+
+
+ENCRYPTING GITHUB TOKENS (AES-GCM):
+what I made:
+Every user can save their own github token, like the "Connect your GitHub"
+button in other apps, and my app uses it to list their repos.
+- `encrypt_token` and `decrypt_token` in `backend/api/crypto.py` lock and open
+  the token
+- the table `user_integrations` keeps the locked token and its last 4 characters.
+  A user can have only one github token
+- `PUT /users/<id>/integrations/github` saves a token or replaces the old one
+- `GET /users/<id>/integrations/github` shows only ghp_…abcd
+- `GET /users/<id>/github/repos` opens the token and asks github for the repos
+
+All three need the api key. The full token never comes back in an answer and I
+never write it in the logs. I save the last 4 characters, so I can show which
+token it is without opening it.
+
+what it fixes:
+A github token is like a password. If I saved it as plain text and someone got
+my user.db, they could use the github account of every user.
+
+I encrypt it and don't hash it, because my app has to read the token again to
+call github. A password I only need to check, so that one gets a hash.
+
+how it works:
+- AES-GCM locks the token and also notices if someone changed it
+- the nonce is 12 random bytes, new every time. It isn't secret, so I save it in
+  front of the locked token. I must never use the same one twice with one key
+- the aad is a label like `user:7:github`. It isn't hidden, but the token opens
+  only with the same label
+
+what it secures:
+- someone steals user.db: they can't read the tokens, the key is in doppler
+- someone changes a locked token: it doesn't open (InvalidTag)
+- someone copies the token of user 1 to user 2: it doesn't open, because the
+  label is wrong
+- the key is missing or wrong: the app doesn't start
+
+If a saved token doesn't open, the route returns a 500 with "could not read
+stored token", and the log says only the id of the user.
+
+a problem I didn't expect:
+Sqlite can give the id of a deleted user to a new user. Then the new user would
+get the github token of the old one, and the label would match too. So when I
+delete a user, I also delete their token.
+
+what it doesn't secure:
+If someone has my database and my key, or controls my running app, they can read
+the tokens. Nobody can prevent this completely, because the app has to read
+them. Startups make the damage smaller:
+- the key and the database are in different places (I have this)
+- the tokens expire quickly and can do only what is needed
+- few people have access, all with two-step login, and debug is off
+- they get an alert if something opens many tokens at once
+- they have a plan: cancel all tokens, change the key, tell the users
+- later they use a KMS, so the master key can't be copied
+
+why not fernet:
+Fernet is good and I keep it for the emails. AES-GCM also has the label, so a
+locked token works only for its own user.
+
+what I learned:
+- encrypt what I need to read again, hash what I only need to check
+- what a nonce is and why it has to be new every time
+- how to connect locked data to one user
+- the app should stop at the start if a key is wrong, not fail later
+- show only the last 4 characters of a token, never all of it
+- when I delete a user, I have to delete everything that belongs to them
+
+I test all this with `crypto-lab/break_tokens.py`. It copies a token to another
+user, changes one byte and removes the key, to see that the app notices. It uses
+fake tokens and a database in memory:
+
+python crypto-lab/break_tokens.py
+
+Anyone with my api key can use the token of every user. With a login, each user
+could use only their own.
+
+# to make the key. I save it as TOKEN_ENC_KEY in doppler
+python -c "import os,base64;print(base64.b64encode(os.urandom(32)).decode())"
+
+ENVELOPE ENCRYPTION AND KMS (practice):
+My app doesn't use this. I built it by hand in `crypto-lab/` to understand how
+big companies do it.
+
+the problem:
+With one key for everything, changing the key means locking every row again. And
+if that key leaks, everything is open.
+
+the idea:
+Think of a hotel. Every room has its own key, and all the room keys are in one
+safe. To change the lock of the safe, I don't have to change every room.
+- DEK (data key): the room key. Every message has its own
+- KEK (master key): the safe. It locks only the DEKs
+
+`envelope.py` locks 3 messages and then changes the master key. The locked
+messages stay exactly the same, only the small keys are locked again, and
+everything opens with the new master key.
+
+`key_ring.py` has keys with a version and a purpose:
+- rotation: I add a v2 key. Old v1 records still open and new ones use v2
+- purpose: an email doesn't open with the key for api tokens
+- change one character: it doesn't open (InvalidToken) and I get no text
+
+# to run them. the KEK is only for this terminal, not for doppler
+$env:KEK = python -c "import os,base64;print(base64.b64encode(os.urandom(32)).decode())"
+python crypto-lab/envelope.py
+python crypto-lab/key_ring.py
+
+what a KMS is:
+A key management service keeps the master key and never gives it out, not even
+to my app. It is like a notary with a stamp: they stamp my paper, but I can't
+take the stamp home. My app can only ask "lock this small key" or "open this
+small key".
+
+saving something:
+1. my app makes a new DEK and locks the data with it
+2. it asks the KMS to lock the DEK
+3. it saves the locked data and the locked DEK, and forgets the open DEK
+
+reading it:
+1. my app asks the KMS to open the DEK
+2. it opens the data with the DEK and forgets the DEK again
+
+My app locks the data itself, because asking the KMS is slower, costs money for
+every use, and it takes only small data.
+
+doppler or KMS:
+Doppler gives the key to my app, so someone who gets into my app can copy it and
+use it forever. With a KMS they can't copy the master key. I can take away the
+access, and every use is written in a log.
+
+in production:
+- I use the KMS of the cloud where my app runs: AWS KMS on amazon, Cloud KMS on
+  google, Key Vault on azure. On my own server I can use AWS KMS over the
+  internet, or HashiCorp Vault
+- I make one master key, and my app gets a role that can use only that key
+- on AWS, `generate_data_key` gives me a DEK, open and locked, and `decrypt`
+  opens a locked one. The label goes in `EncryptionContext`
+- automatic rotation keeps the old versions, so old data still opens
+- every use is logged (CloudTrail on AWS), and I get an alert if there are too
+  many
+- doppler stays for my normal settings, the KMS is only for the master key
+
+what it doesn't fix:
+- someone who controls my running app can still ask the KMS to open things
+- if someone has the old master key and a copy of the old database, changing the
+  key doesn't help. I have to cancel the tokens and lock the data with new DEKs
+
+what I learned:
+My app already has a small key ring: NEW_KEY,OLD_KEY for the emails, and another
+key for the github tokens. I don't need a KMS now. I would use one with real
+users and their saved tokens.
 
 
 payment webhook:
